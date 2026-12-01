@@ -100,6 +100,31 @@
   .chips{display:flex;gap:8px;flex-wrap:wrap}
   .chips .btn{padding:6px 10px;font-size:12px}
 
+  /* 输入控件 */
+  input,textarea,select{-webkit-user-select:text;user-select:text}
+  .form{display:flex;flex-direction:column;gap:10px;overflow:auto;text-align:left;font-size:12px;letter-spacing:.1em}
+  .form label{display:flex;flex-direction:column;gap:5px}
+  .form label.inline{flex-direction:row;align-items:center;gap:8px}
+  .form input[type=text],.form input:not([type]),.form select,.form input[type=datetime-local],.linkrow input,#shLockAt{
+    background:rgba(0,0,0,.6);color:#fff3c0;border:1px solid var(--gold-soft);font-family:var(--font);font-size:14px;padding:8px;outline:none;color-scheme:dark}
+  .form textarea,#rpText{width:100%;height:110px;resize:none;background:rgba(0,0,0,.6);color:#fff3c0;border:1px solid var(--gold-soft);
+    font-family:var(--font);font-size:14px;padding:8px;letter-spacing:.06em;outline:none}
+  #shResult{display:flex;flex-direction:column;gap:6px;font-size:12px;letter-spacing:.1em;text-align:left}
+  #shResult[hidden],#replyBox[hidden]{display:none}
+  .linkrow{display:flex;gap:8px}.linkrow input{flex:1;min-width:0}
+  #inboxList{overflow:auto;text-align:left;font-size:13px;letter-spacing:.08em;line-height:1.8;max-height:50vh}
+  #inboxList .gift{border-bottom:1px solid var(--gold-dim);padding:8px 0}
+  #inboxList .reply{white-space:pre-wrap;margin:6px 0;color:#fff3c0}
+  #inboxList small{opacity:.5}
+  #endLetter{white-space:pre-wrap;text-align:left;line-height:2;letter-spacing:.12em;font-size:15px;color:#fff3c0;overflow:auto;max-height:45vh}
+  #ending .panel{width:min(560px,92vw)}
+  #replyBox{display:flex;flex-direction:column;gap:10px}
+  #countdown{font-size:20px;letter-spacing:.2em;color:#fff3c0}
+  #introLine{white-space:pre-line}
+  #progress{position:fixed;top:calc(16px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:none;font-size:13px;letter-spacing:.3em;opacity:.8}
+  /* 收礼人模式：隐藏制作相关的按钮 */
+  body.recipient #add,body.recipient #manage,body.recipient #share,body.recipient #musicUp,body.recipient #inboxBtn{display:none}
+
   #toast{position:fixed;left:50%;bottom:calc(76px + env(safe-area-inset-bottom));transform:translateX(-50%);font-size:12px;letter-spacing:.2em;z-index:12;
     padding:8px 16px;border:1px solid var(--gold-dim);background:rgba(0,0,0,.75);opacity:0;transition:opacity .3s;pointer-events:none;max-width:90vw;text-align:center}
   #toast.show{opacity:1}
@@ -133,7 +158,9 @@
   <button id="musicUp" class="btn">换音乐</button>
   <button id="styleBtn" class="btn">树形：星光</button>
   <button id="share" class="btn">分享</button>
+  <button id="inboxBtn" class="btn">回信</button>
 </div>
+<div id="progress"></div>
 <div id="gesture"><span id="gestureText">未检测到手势</span><span id="lamp"></span></div>
 <input id="file" type="file" accept="image/*" multiple hidden>
 <input id="audioFile" type="file" accept="audio/*" hidden>
@@ -161,6 +188,7 @@
       <img id="edImg" alt="">
       <div class="col">
         <textarea id="edNote" maxlength="80" placeholder="写下这张照片背后的故事…（最多 80 字）"></textarea>
+        <div class="chips" id="promptChips"></div>
         <div class="chips" id="chips">
           <button class="btn" data-f="none">原图</button>
           <button class="btn" data-f="vintage">复古胶片</button>
@@ -177,13 +205,72 @@
   </div>
 </div>
 
-<!-- 开始页 -->
+<!-- 分享设置：名字、信、清晰度、可选解锁时间 -->
+<div id="sharePanel" class="overlay hide" style="z-index:11">
+  <div class="panel">
+    <h2>生成礼物链接</h2>
+    <div class="form">
+      <label>收礼人的名字（会刻在树顶的星星上）<input id="shTo" maxlength="20" placeholder="例如：小雨"></label>
+      <label>你的署名<input id="shFrom" maxlength="20" placeholder="例如：阿明"></label>
+      <label>写给 TA 的信（TA 看完所有回忆后才会出现）<textarea id="shLetter" maxlength="600" placeholder="不知道怎么开头？点下面的“起手式”"></textarea></label>
+      <div class="chips" id="starters"></div>
+      <label>照片清晰度
+        <select id="shRes">
+          <option value="720">720（加载最快）</option>
+          <option value="1080" selected>1080（推荐）</option>
+          <option value="1440">1440（最清晰，文件更大）</option>
+        </select>
+      </label>
+      <label class="inline"><input type="checkbox" id="shLock"> 设置解锁时间（到时间才能打开，不勾选则随时可看）</label>
+      <input type="datetime-local" id="shLockAt" style="display:none">
+    </div>
+    <div id="shResult" hidden>
+      <div>发给 TA 的礼物链接：</div>
+      <div class="linkrow"><input id="shLink" readonly><button id="shCopy" class="btn">复制</button></div>
+      <div>只有你能看回信的私密链接（请收好，别发给 TA）：</div>
+      <div class="linkrow"><input id="shInbox" readonly><button id="shCopy2" class="btn">复制</button></div>
+    </div>
+    <div class="row">
+      <button id="shClose" class="btn">关闭</button>
+      <button id="shGo" class="btn">生成链接</button>
+    </div>
+  </div>
+</div>
+
+<!-- 送礼人的回信收件箱 -->
+<div id="inbox" class="overlay hide" style="z-index:11">
+  <div class="panel">
+    <h2>收到的回信</h2>
+    <div id="inboxList"></div>
+    <div class="row"><button id="inboxClose" class="btn">关闭</button></div>
+  </div>
+</div>
+
+<!-- 结局：看完所有回忆后出现的信，可以写回信 -->
+<div id="ending" class="overlay hide" style="z-index:11">
+  <div class="panel">
+    <h2 id="endTitle"></h2>
+    <div id="endLetter"></div>
+    <div id="replyBox" hidden>
+      <textarea id="rpText" maxlength="800" placeholder="写几句话回给 TA…（最多 800 字）"></textarea>
+      <div class="row"><button id="rpSend" class="btn">寄出回信</button></div>
+    </div>
+    <div class="row">
+      <button id="endReply" class="btn">写一封回信</button>
+      <button id="endAgain" class="btn">再看一遍</button>
+      <button id="endClose" class="btn">关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- 开始页（收礼人打开礼物链接时，文案由脚本替换成“给 XX 的礼物”） -->
 <div id="intro" class="overlay">
-  <h1>把回忆藏进一树星光</h1>
-  <p>用手势唤醒这棵星光圣诞树<br>双手：左手调大小 · 右手旋转与手势</p>
+  <h1 id="introTitle">把回忆藏进一树星光</h1>
+  <p id="introLine">用手势唤醒这棵星光圣诞树<br>双手：左手调大小 · 右手旋转与手势</p>
+  <div id="countdown" style="display:none"></div>
   <button id="startCam" class="btn">开启手势互动</button>
   <button id="startMouse" class="btn" style="opacity:.7">仅使用鼠标 / 触屏体验</button>
-  <p class="sub">手势识别需要摄像头，所有画面只在本机处理，不会上传<br>请通过 https 或 localhost 打开 · 手机可晃动设备让树抖一抖</p>
+  <p class="sub" id="introSub">手势识别需要摄像头，所有画面只在本机处理，不会上传<br>请通过 https 或 localhost 打开 · 手机可晃动设备让树抖一抖</p>
 </div>
 
 <!-- 加载动画（模块就绪后由脚本移除） -->
@@ -249,11 +336,16 @@ const BG_RISE = 1200;            // 炸开时向上飞升的背景粒子
 const TREE_H = 10, TREE_R = 4.2, TREE_BASE = -5;
 const ROT_COEF = 1.2;            // 右手位置 → 旋转速率系数
 const SCALE_MIN = 0.6, SCALE_MAX = 1.35;   // 左手控制的树缩放范围
-const MAX_PHOTOS = 40;
-const PHOTO_MAX_PX = 480;        // 上传后压缩的最长边
+const MAX_PHOTOS = 10;           // 每份礼物最多 10 张真实照片（示例照片不计入）
+const PHOTO_MAX_PX = isMobile ? 800 : 1080;   // 屏幕上用的纹理最长边（手机更省显存）
+const FULL_MAX_PX = 1440;        // 本地保留的“分享用高清原图”最长边；分享时作者可再选 720 / 1080 / 1440
 const NOTE_MAX = 80;
-const SHARE_MAX_PHOTOS = 6;      // 分享链接最多携带的照片数（链接长度限制）
-const SHARE_THUMB_PX = 160;
+const LETTER_MAX = 600, NAME_MAX = 20, REPLY_MAX = 800;
+/* 后端：Supabase（只存礼物的照片、文字和回信）。下面的 anon key 设计上就是公开放在前端的，
+ * 真正的权限由数据库的行级安全策略（RLS）控制：只能新增、不能浏览/修改/删除别人的数据。 */
+const SB_URL = 'https://vzxanjcueegozdwarcil.supabase.co';
+const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZ6eGFuamN1ZWVnb3pkd2FyY2lsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYxNDU3ODksImV4cCI6MjExMTcyMTc4OX0.zwgakli4AMi_ISavggYZDZg2rl53428liGeuKETW5zo';
+
 const COL_GOLD = [1.0, 0.66, 0.05];   // 粒子“暖金色”（线性空间）
 const COL_BLUE = [0.55, 0.80, 1.0];   // 粒子“淡蓝色”
 const FILTERS = { none:'原图', vintage:'复古胶片', xmas:'圣诞红调' };
@@ -496,6 +588,39 @@ const star = new THREE.Group(); let starMat, starHalo;
   halo.scale.set(3,3,1); star.add(halo);
   star.position.set(0, TREE_BASE+TREE_H+0.55, 0);
   treeGroup.add(star);
+}
+
+/* 星星上刻名字：把名字画成一张透明贴图，贴在星星正面中央。
+ * 有名字时星星不再整圈旋转，而是缓缓左右摆动，保证名字始终朝向观众。 */
+let starName = '', starNameMesh = null;
+/* 星星颜色：A 暖金 / B 冰白。刻了名字时把亮度压到约 45%，否则光晕会把字冲成一片白 */
+function applyStarTint(){
+  const k = starName ? 0.28 : 1, base = (typeof style !== 'undefined' && style === 'B') ? [1.2,1.5,1.9] : [1.7,1.35,0.45];
+  starMat.color.setRGB(base[0]*k, base[1]*k, base[2]*k);      // 有名字：星面压暗，让发光的名字凸显出来
+  starHalo.material.opacity = starName ? 0.3 : 0.45;
+}
+function setStarName(name){
+  starName = (name || '').trim().slice(0, NAME_MAX);
+  applyStarTint();
+  if (starNameMesh){
+    star.remove(starNameMesh); starNameMesh.geometry.dispose();
+    starNameMesh.material.map.dispose(); starNameMesh.material.dispose(); starNameMesh = null;
+  }
+  if (!starName) return;
+  const c = document.createElement('canvas'); c.width = 512; c.height = 256;
+  const g = c.getContext('2d');
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  let size = 130;
+  const font = s => `600 ${s}px Cinzel, "Songti SC", SimSun, serif`;
+  g.font = font(size);
+  while (g.measureText(starName).width > 420 && size > 40){ size -= 6; g.font = font(size); }   // 名字越长字越小
+  g.fillStyle = '#ffffff'; g.fillText(starName, 256, 128);       // 白字，实际颜色与亮度由材质的 color 决定（>1 会触发光晕）
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  starNameMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.475),
+    new THREE.MeshBasicMaterial({ map:tex, transparent:true, depthWrite:false, toneMapped:false }));
+  starNameMesh.material.color.setRGB(2.6, 2.2, 1.4);              // 过亮的暖白：字会发光
+  starNameMesh.position.set(0, -0.06, 0.2);
+  star.add(starNameMesh);
 }
 
 /* ============ 4.5 树形 B：冰晶雪松（Silver Aurora） ============
@@ -780,8 +905,9 @@ function applyStyle(s){
   treePoints.visible = s === 'A';
   if (styleB){ styleB.group.visible = s === 'B'; styleB.aurora.visible = s === 'B'; }
   // 星星换色：A 暖金，B 冰白
-  if (s === 'B'){ starMat.color.setRGB(1.2,1.5,1.9); starHalo.material.color.set(0x9fd0ff); bloom.strength = 0.85; bloom.threshold = 0.35; }
-  else           { starMat.color.setRGB(1.7,1.35,0.45); starHalo.material.color.set(0xFFD700); bloom.strength = 0.55; bloom.threshold = 0.75; }
+  if (s === 'B'){ starHalo.material.color.set(0x9fd0ff); bloom.strength = 0.85; bloom.threshold = 0.35; }
+  else           { starHalo.material.color.set(0xFFD700); bloom.strength = 0.55; bloom.threshold = 0.75; }
+  applyStarTint();
   placeOrnaments();
   const btn = $('styleBtn'); if (btn) btn.textContent = '树形：' + STYLE_NAMES[s];
 }
@@ -809,6 +935,8 @@ const S = {
   bgBoost: 0,
   mouseMode: false
 };
+/* 收礼人状态：on=是否在看别人的礼物，seen=已看过的照片 id，done=是否已触发结局 */
+const R = { on:false, id:"", data:null, seen:new Set(), done:false };
 
 /* ============ 5. 照片系统 ============
  * 每张照片：src(压缩后的原图 canvas) → 滤镜 → 金边 → CanvasTexture → 平面网格
@@ -818,8 +946,8 @@ const photos = [];
 let photoSeq = 0, grabbed = null, autoFilterIdx = 0;
 
 /* 把任意图像源压缩到最长边 ≤ PHOTO_MAX_PX */
-function compressToCanvas(source, sw, sh){
-  const k = Math.min(1, PHOTO_MAX_PX / Math.max(sw, sh));
+function compressToCanvas(source, sw, sh, maxPx = PHOTO_MAX_PX){
+  const k = Math.min(1, maxPx / Math.max(sw, sh));
   const c = document.createElement('canvas');
   c.width = Math.max(8, Math.round(sw*k)); c.height = Math.max(8, Math.round(sh*k));
   c.getContext('2d').drawImage(source, 0, 0, c.width, c.height);
@@ -881,7 +1009,7 @@ function makeThumb(cv, px=120, q=0.7){
 
 /* 新增一张照片。opts: {demo, filter, note} */
 function addPhoto(srcCanvas, opts={}){
-  if (photos.length >= MAX_PHOTOS) return null;
+  if (!opts.demo && realCount() >= MAX_PHOTOS) return null;
   const filter = opts.filter || 'none';
   const framed = goldFrame(applyFilter(srcCanvas, filter));
   const tex = new THREE.CanvasTexture(framed);
@@ -894,7 +1022,7 @@ function addPhoto(srcCanvas, opts={}){
   const u = rnd(-1,1), th = rnd(0,Math.PI*2), rr = rnd(3.5,7), s = Math.sqrt(1-u*u);
   const photo = {
     id: photoSeq, slot: photoSeq++, mesh, pw, ph, src: srcCanvas, filter, note: (opts.note||'').slice(0,NOTE_MAX),
-    isDemo: !!opts.demo, g: 0, thumb: makeThumb(framed),
+    isDemo: !!opts.demo, full: opts.full || null, g: 0, thumb: makeThumb(framed),
     scat: new THREE.Vector3(Math.cos(th)*s*rr, u*rr*0.8, Math.sin(th)*s*rr*0.8 - 1)
   };
   mesh.userData.photo = photo;
@@ -919,7 +1047,7 @@ function removePhoto(id){
 }
 
 function loadViaImg(srcUrl){
-  return new Promise((res,rej)=>{ const im = new Image(); im.onload=()=>res(im); im.onerror=()=>rej(new Error('bad image')); im.src = srcUrl; });
+  return new Promise((res,rej)=>{ const im = new Image(); im.crossOrigin = "anonymous"; im.onload=()=>res(im); im.onerror=()=>rej(new Error('bad image')); im.src = srcUrl; });
 }
 async function loadBitmap(file){
   if (window.createImageBitmap){
@@ -928,21 +1056,27 @@ async function loadBitmap(file){
   const url = URL.createObjectURL(file);
   try { return await loadViaImg(url); } finally { URL.revokeObjectURL(url); }
 }
-/* 批量上传：压缩 + 自动循环套用“复古胶片 / 圣诞红调” */
+/* 批量上传：压缩（屏幕用）+ 保留高清原图（分享用）+ 自动循环套用“复古胶片 / 圣诞红调”。
+ * 第一次添加真实照片时，自动清掉示例照片。 */
+const realCount = () => photos.filter(p => !p.isDemo).length;
+const canvasToBlob = (c, q=0.9) => new Promise(res => c.toBlob(res, 'image/jpeg', q));
 async function handleFiles(files){
   let ok = 0;
   const auto = ['vintage','xmas'];
   for (const f of files){
     if (!f.type.startsWith('image/')) continue;
-    if (photos.length >= MAX_PHOTOS){ toast(`最多 ${MAX_PHOTOS} 张照片`); break; }
+    if (realCount() >= MAX_PHOTOS){ toast(`最多 ${MAX_PHOTOS} 张照片`); break; }
     try {
       const bmp = await loadBitmap(f);
-      const src = compressToCanvas(bmp, bmp.width||bmp.naturalWidth, bmp.height||bmp.naturalHeight);
+      const w = bmp.width || bmp.naturalWidth, h = bmp.height || bmp.naturalHeight;
+      const src = compressToCanvas(bmp, w, h);                                       // 屏幕用
+      const full = await canvasToBlob(compressToCanvas(bmp, w, h, FULL_MAX_PX));     // 分享用高清
       if (bmp.close) bmp.close();
-      if (addPhoto(src, { filter: auto[autoFilterIdx++ % auto.length] })) ok++;
+      if (ok === 0) photos.filter(p => p.isDemo).forEach(p => removePhoto(p.id));
+      if (addPhoto(src, { filter: auto[autoFilterIdx++ % auto.length], full })) ok++;
     } catch(e){ console.warn(e); }
   }
-  if (ok){ toast(`已添加 ${ok} 张照片，已自动套用节日滤镜（点击照片可更换）`); renderManager(); }
+  if (ok){ toast(`已添加 ${ok} 张照片，已自动套用节日滤镜（点击照片可更换、写备注）`); renderManager(); }
 }
 
 /* 示例照片（可删除）。分享链接不会包含它们 */
@@ -990,6 +1124,7 @@ function updatePhotos(t, dt, e){
     ph.g += ((grabbed===ph ? 1 : 0) - ph.g) * gk;
     const g = smooth(clamp(ph.g,0,1));
     if (g > 0.7 && ph.note) cap = ph.note;
+    if (g > 0.7 && R.on) markSeen(ph);                      // 收礼人：大图停在眼前 = 看过这段回忆
 
     // 照片在树上的固定“家”：黄金角螺旋分布，按 slot 稳定
     const tt = 0.14 + 0.62*(((ph.slot+1)*0.6180339)%1), ang = ph.slot*2.39996;
@@ -1054,7 +1189,8 @@ function frame(){
   if (S.p !== lastP || S.p < 1){ updateOrnaments(S.p); lastP = S.p; }
 
   updateSnow(dt, t); updateBackground(dt);
-  star.rotation.y += dt*1.3;
+  // 有名字时：抵消树的自转（星星是树的子节点），只在正面左右小幅摆动，保证名字始终朝向观众
+  star.rotation.y = starName ? Math.sin(t*0.7)*0.4 - treeGroup.rotation.y : star.rotation.y + dt*1.3;
   star.scale.setScalar((0.55 + 0.45*e) * (1 + Math.sin(t*3)*0.06));
 
   updatePhotos(t, dt, e);
@@ -1137,6 +1273,7 @@ function renderManager(){
 let editing = null, pendingFilter = 'none';
 function markChips(){ document.querySelectorAll('#chips .btn').forEach(b => b.classList.toggle('on', b.dataset.f === pendingFilter)); }
 function openEditor(ph){
+  renderPromptChips();
   editing = ph; pendingFilter = ph.filter;
   $('edImg').src = ph.thumb; $('edNote').value = ph.note; markChips();
   $('editor').classList.remove('hide');
@@ -1202,59 +1339,222 @@ $('audioFile').onchange = e => {
   Music.useFileUrl(URL.createObjectURL(f)); toast('已切换为：' + f.name.slice(0,30));
 };
 
-/* ---- 分享链接 ----
- * 没有服务器：把“照片缩略图(JPEG) + 滤镜 + 备注”打包成 JSON → gzip → base64url，放在 URL 的 # 之后。
- * # 后的内容不会被发送到任何服务器。对方打开链接，由 loadShared() 还原。
- * 限制：最多 SHARE_MAX_PHOTOS 张、缩略图 SHARE_THUMB_PX px（对方看到的是缩略版）。 */
-const b64u = u8 => { let s=''; for (let i=0;i<u8.length;i+=0x8000) s += String.fromCharCode.apply(null, u8.subarray(i,i+0x8000));
-  return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''); };
-const unb64u = s => { s = s.replace(/-/g,'+').replace(/_/g,'/'); while (s.length%4) s += '='; return Uint8Array.from(atob(s), c=>c.charCodeAt(0)); };
-async function pipeBytes(u8, stream){
-  const w = stream.writable.getWriter(); w.write(u8); w.close();
-  return new Uint8Array(await new Response(stream.readable).arrayBuffer());
+/* ---- 礼物：上传到 Supabase + 分享链接 ----
+ * 链接格式：
+ *   页面地址#g=<12位礼物编号>            → 发给收礼人
+ *   页面地址#r=<礼物编号>.<24位取信口令>  → 只给自己，用来看收礼人的回信
+ * 取信口令只存在你的浏览器和这条私密链接里，数据库里只保存它的 SHA-256 哈希。
+ * 照片（JPEG）存在存储桶 gifts/<编号>/<序号>.jpg；文字、滤镜、树形、解锁时间存在 gifts 表。 */
+const sbHeaders = (extra={}) => ({ apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, ...extra });
+async function sbRpc(fn, args){
+  const r = await fetch(`${SB_URL}/rest/v1/rpc/${fn}`, { method:'POST', headers: sbHeaders({'Content-Type':'application/json'}), body: JSON.stringify(args) });
+  if (!r.ok) throw new Error(`${fn} ${r.status}`);
+  return r.json();
 }
-async function buildShareUrl(){
-  const mine = photos.filter(p=>!p.isDemo).slice(-SHARE_MAX_PHOTOS);
-  if (!mine.length) return null;
-  let q = 0.6, items;
-  for (let attempt=0; attempt<4; attempt++){
-    items = mine.map(p => ({ i: makeThumb(p.src, SHARE_THUMB_PX, q), f: p.filter, n: p.note }));
-    const json = new TextEncoder().encode(JSON.stringify({ v:1, p:items, s:style }));
-    const canGz = typeof CompressionStream !== 'undefined';
-    const body = canGz ? 'g' + b64u(await pipeBytes(json, new CompressionStream('gzip'))) : 'r' + b64u(json);
-    const url = location.origin + location.pathname + '#s=' + body;
-    if (url.length < 60000 || attempt===3) return url;
-    q -= 0.12;                                           // 链接太长 → 降低画质重试
+async function sbUpload(path, blob){
+  const r = await fetch(`${SB_URL}/storage/v1/object/gifts/${path}`, { method:'POST', headers: sbHeaders({'Content-Type':'image/jpeg'}), body: blob });
+  if (!r.ok) throw new Error(`upload ${r.status}`);
+}
+const sbPhotoUrl = (gid, i) => `${SB_URL}/storage/v1/object/public/gifts/${gid}/${i}.jpg`;
+const rndStr = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); return [...a].map(v => 'abcdefghijklmnopqrstuvwxyz0123456789'[v % 36]).join(''); };
+const sha256hex = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map(b => b.toString(16).padStart(2,'0')).join('');
+const myGifts = () => { try { return JSON.parse(localStorage.getItem('myGifts') || '[]'); } catch(e){ return []; } };
+const saveGift = g => { const a = myGifts().filter(x => x.id !== g.id); a.unshift(g); localStorage.setItem('myGifts', JSON.stringify(a.slice(0, 30))); };
+
+/* ---- 降低创作负担：照片备注“提示卡”和信的“起手式” ---- */
+const NOTE_PROMPTS = ['一次让你笑到不行的时候', '我最喜欢你的一个小习惯', '我们第一次……', '那天之后，我才发现……', '想对那天的我们说……',
+  '这张照片里，我最想留住的是……', '只有我们才懂的梗', '我一直没说出口的谢谢', '你不知道的是，那天我……', '以后我们再去一次吧，因为……'];
+const LETTER_STARTERS = ['{to}：\n这一年里，最想谢谢你的是……', '{to}，\n还记得……吗？每次想起来我都会笑。', '给{to}：\n有些话平时不好意思说，借这棵树告诉你……'];
+function renderPromptChips(){
+  const box = $('promptChips'); box.textContent = '';
+  [...NOTE_PROMPTS].sort(() => Math.random() - .5).slice(0, 3).forEach(p => {
+    const b = document.createElement('button'); b.className = 'btn'; b.textContent = p;
+    b.onclick = () => { const t = $('edNote'); t.value = (t.value ? t.value + '\n' : '') + '「' + p.replace(/……$/, '') + '」'; t.focus(); };
+    box.appendChild(b);
+  });
+  const more = document.createElement('button'); more.className = 'btn'; more.textContent = '换一批灵感'; more.onclick = renderPromptChips; box.appendChild(more);
+}
+function renderStarters(){
+  const box = $('starters'); box.textContent = '';
+  LETTER_STARTERS.forEach((s, i) => {
+    const b = document.createElement('button'); b.className = 'btn'; b.textContent = '起手式 ' + (i+1);
+    b.onclick = () => { const to = $('shTo').value.trim() || 'TA'; const t = $('shLetter'); if (!t.value.trim()) t.value = s.replace('{to}', to); t.focus(); };
+    box.appendChild(b);
+  });
+}
+
+/* ---- 分享面板 ---- */
+function openShare(){
+  if (!realCount()){ toast('请先添加至少一张自己的照片（示例照片不会被分享）'); return; }
+  $('shTo').value = $('shTo').value || localStorage.getItem('lastTo') || '';
+  $('shFrom').value = $('shFrom').value || localStorage.getItem('lastFrom') || '';
+  setStarName($('shTo').value);
+  $('shResult').hidden = true; renderStarters();
+  $('sharePanel').classList.remove('hide');
+}
+$('share').onclick = openShare;
+$('shClose').onclick = () => $('sharePanel').classList.add('hide');
+$('shTo').addEventListener('input', () => setStarName($('shTo').value));      // 输入名字，树顶的星星实时预览
+$('shLock').onchange = () => { $('shLockAt').style.display = $('shLock').checked ? 'block' : 'none'; };
+for (const id of ['shTo','shFrom','shLetter','shLockAt']) $(id).addEventListener('keydown', e => e.stopPropagation());
+const copyText = async (text, ok) => { try { await navigator.clipboard.writeText(text); toast(ok); } catch(e){ prompt('请复制：', text); } };
+
+async function createGift(){
+  const mine = photos.filter(p => !p.isDemo);
+  if (!mine.length) return toast('请先添加至少一张自己的照片');
+  const to = $('shTo').value.trim().slice(0, NAME_MAX), from = $('shFrom').value.trim().slice(0, NAME_MAX);
+  const letter = $('shLetter').value.trim().slice(0, LETTER_MAX), res = +$('shRes').value;
+  let unlock = null;
+  if ($('shLock').checked){
+    const v = $('shLockAt').value; if (!v) return toast('请选择解锁时间');
+    const d = new Date(v); if (!(d > new Date())) return toast('解锁时间需要晚于现在');
+    unlock = d.toISOString();
+  }
+  localStorage.setItem('lastTo', to); localStorage.setItem('lastFrom', from);
+  $('shGo').disabled = true;
+  try {
+    const gid = rndStr(12), okey = rndStr(24), items = [];
+    for (let i = 0; i < mine.length; i++){
+      toast(`正在上传照片 ${i+1}/${mine.length}…`, 60000);
+      const p = mine[i], url = URL.createObjectURL(p.full);
+      let blob; try { const im = await loadViaImg(url); blob = await canvasToBlob(compressToCanvas(im, im.naturalWidth, im.naturalHeight, res), 0.86); }
+      finally { URL.revokeObjectURL(url); }
+      await sbUpload(`${gid}/${i+1}.jpg`, blob);
+      items.push({ f: p.filter, n: p.note });
+    }
+    const data = { v:2, s:style, to, from, letter, unlock, p:items };
+    const r = await fetch(`${SB_URL}/rest/v1/gifts`, { method:'POST', headers: sbHeaders({'Content-Type':'application/json', Prefer:'return=minimal'}),
+      body: JSON.stringify({ id: gid, owner_hash: await sha256hex(okey), data }) });
+    if (!r.ok) throw new Error('gift ' + r.status);
+    saveGift({ id: gid, key: okey, to, t: Date.now() });
+    const base = location.origin + location.pathname;
+    $('shLink').value = `${base}#g=${gid}`; $('shInbox').value = `${base}#r=${gid}.${okey}`;
+    $('shResult').hidden = false;
+    copyText($('shLink').value, '礼物链接已复制，直接发给 TA 就行');
+  } catch(e){ console.warn(e); toast('生成失败：' + e.message + '，请检查网络后重试', 4000); }
+  finally { $('shGo').disabled = false; }
+}
+$('shGo').onclick = createGift;
+$('shCopy').onclick = () => copyText($('shLink').value, '礼物链接已复制');
+$('shCopy2').onclick = () => copyText($('shInbox').value, '回信链接已复制，请收好，别发给 TA');
+
+/* ---- 送礼人的“回信”收件箱 ---- */
+async function renderInbox(extra){
+  const box = $('inboxList'), list = extra ? [extra, ...myGifts().filter(x => x.id !== extra.id)] : myGifts();
+  box.textContent = list.length ? '读取中…' : '还没有生成过礼物。';
+  if (!list.length) return;
+  box.textContent = '';
+  for (const g of list){
+    const sec = document.createElement('div'); sec.className = 'gift';
+    const h = document.createElement('b');
+    h.textContent = `给 ${g.to || 'TA'} 的礼物` + (g.t ? ' · ' + new Date(g.t).toLocaleDateString() : '');
+    sec.appendChild(h); box.appendChild(sec);
+    try {
+      const rs = await sbRpc('get_replies', { gid: g.id, okey: g.key });
+      if (!rs.length){ const p = document.createElement('p'); p.textContent = '还没有回信'; p.style.opacity = .6; sec.appendChild(p); }
+      for (const r of rs){
+        const p = document.createElement('p'); p.className = 'reply'; p.textContent = r.b;            // textContent：防注入
+        const s = document.createElement('small'); s.textContent = new Date(r.t).toLocaleString();
+        sec.appendChild(p); sec.appendChild(s);
+      }
+    } catch(e){ const p = document.createElement('p'); p.textContent = '读取失败'; sec.appendChild(p); }
   }
 }
-async function shareTree(){
-  toast('正在生成分享链接…');
-  let url; try { url = await buildShareUrl(); } catch(e){ console.warn(e); toast('生成失败'); return; }
-  if (!url){ toast('请先添加至少一张自己的照片（示例照片不会被分享）'); return; }
-  try { await navigator.clipboard.writeText(url); toast(`分享链接已复制（${Math.round(url.length/1024)} KB）· 对方打开即可看到你的专属圣诞树`, 4200); }
-  catch(e){ prompt('复制下面的分享链接：', url); }
+$('inboxBtn').onclick = () => { $('inbox').classList.remove('hide'); renderInbox(); };
+$('inboxClose').onclick = () => $('inbox').classList.add('hide');
+let pendingInbox = null;
+
+/* ---- 收礼人流程 ----
+ * 打开 #g=编号 → 读礼物 → 显示“拆信封”开场（可设解锁倒计时）→ 点开后树聚拢 →
+ * 一张张点开回忆（记录已看数）→ 全部看完后出现“信”，并可以写回信寄给送礼人。 */
+function markSeen(ph){
+  if (R.seen.has(ph.id)) return;
+  R.seen.add(ph.id); updateProgress();
+  if (R.seen.size >= photos.length && !R.done){ R.done = true; setTimeout(showEnding, 1800); }
 }
-$('share').onclick = shareTree;
-$('styleBtn').onclick = () => setStyle(style === 'A' ? 'B' : 'A');   // 树形切换：星光 ⇄ 冰晶
+function updateProgress(){ $('progress').textContent = `回忆 ${R.seen.size} / ${photos.length}`; }
+function showTip(text){
+  const el = $('bigtip'); el.textContent = text; el.classList.add('show');
+  clearTimeout(tipTimer);
+  tipTimer = setTimeout(() => { el.classList.remove('show'); setTimeout(() => { el.textContent = '回忆已藏好'; }, 1300); }, 3200);
+}
+function showEnding(){
+  grabbed = null; addShake(0.6); showTip('回忆都看完了');
+  const d = R.data;
+  $('endTitle').textContent = d.from && d.to ? `${d.from} 写给 ${d.to}` : (d.to ? `写给 ${d.to}` : '一封信');
+  $('endLetter').textContent = d.letter || '谢谢你，把这些回忆都看完了。';
+  $('replyBox').hidden = true; $('endReply').style.display = '';
+  setTimeout(() => $('ending').classList.remove('hide'), 1600);
+}
+$('endClose').onclick = () => $('ending').classList.add('hide');
+$('endAgain').onclick = () => $('ending').classList.add('hide');
+$('endReply').onclick = () => { $('replyBox').hidden = false; $('endReply').style.display = 'none'; $('rpText').focus(); };
+$('rpText').addEventListener('keydown', e => e.stopPropagation());
+$('rpSend').onclick = async () => {
+  const msg = $('rpText').value.trim().slice(0, REPLY_MAX);
+  if (!msg) return toast('先写几句话吧');
+  $('rpSend').disabled = true;
+  try {
+    const ok = await sbRpc('add_reply', { gid: R.id, msg });
+    if (ok){ toast('回信已寄出，TA 会在“回信”里看到', 4000); $('rpText').value = ''; $('replyBox').hidden = true; }
+    else toast('寄出失败（每份礼物最多收 5 封回信）', 4000);
+  } catch(e){ console.warn(e); toast('寄出失败，请检查网络后重试', 4000); }
+  finally { $('rpSend').disabled = false; }
+};
+
+let countdownTimer = null;
+function setupRecipientIntro(){
+  const d = R.data;
+  $('introTitle').textContent = d.to ? `给 ${d.to}` : '给你的礼物';
+  $('introLine').textContent = '一份藏着回忆的礼物' + (d.from ? `\n来自 ${d.from}` : '');
+  $('introSub').textContent = '轻点照片，一张一张看；全部看完之后，还有一封信';
+  $('startMouse').textContent = '打开礼物'; $('startMouse').style.opacity = 1;
+  $('startCam').textContent = '用手势打开（需要摄像头）'; $('startCam').style.opacity = .7;
+  if (isMobile) $('startCam').style.display = 'none';
+  S.target = 0;                                            // 打开前，树只是一团散开的星光
+  $('progress').style.display = 'block'; updateProgress();
+  const lockAt = d.unlock ? Date.parse(d.unlock) : 0;
+  if (lockAt > Date.now()){                                // 作者设了解锁时间：先倒计时
+    $('startCam').style.display = $('startMouse').style.display = 'none';
+    const cd = $('countdown'); cd.style.display = 'block';
+    const tick = () => {
+      const ms = lockAt - Date.now();
+      if (ms <= 0){
+        clearInterval(countdownTimer); cd.textContent = '时间到了，可以打开了';
+        $('startMouse').style.display = ''; if (!isMobile) $('startCam').style.display = ''; return;
+      }
+      const s = Math.floor(ms/1000), pad = n => String(n).padStart(2,'0');
+      cd.textContent = `距离解锁还有 ${Math.floor(s/86400)} 天 ${pad(Math.floor(s%86400/3600))}:${pad(Math.floor(s%3600/60))}:${pad(s%60)}`;
+    };
+    tick(); countdownTimer = setInterval(tick, 1000);
+  }
+}
 
 async function loadShared(){
-  const m = location.hash.match(/^#s=([gr])([\w-]+)$/); if (!m) return false;
+  const rm = location.hash.match(/^#r=([a-z0-9]{12})\.([a-z0-9]{24})$/);
+  if (rm){ pendingInbox = { id: rm[1], key: rm[2], to: '', t: Date.now() }; return false; }
+  const m = location.hash.match(/^#g=([a-z0-9]{12})$/); if (!m) return false;
   try {
-    let u8 = unb64u(m[2]);
-    if (m[1]==='g') u8 = await pipeBytes(u8, new DecompressionStream('gzip'));
-    const data = JSON.parse(new TextDecoder().decode(u8));
-    if (data.v !== 1 || !Array.isArray(data.p)) return false;
-    [...photos].forEach(p => removePhoto(p.id));                      // 清掉示例照片
-    for (const it of data.p.slice(0, 12)){
-      if (typeof it.i !== 'string' || !it.i.startsWith('data:image/jpeg;base64,')) continue;   // 只接受 JPEG data URL
-      const im = await loadViaImg(it.i);
-      addPhoto(compressToCanvas(im, im.width, im.height),
-        { filter: FILTERS[it.f] ? it.f : 'none', note: String(it.n||'').slice(0, NOTE_MAX) });
-    }
-    if (data.s === 'B') setStyle('B');                                // 对方看到的树形与分享者一致
+    const data = await sbRpc('get_gift', { gid: m[1] });
+    if (!data || data.v !== 2 || !Array.isArray(data.p)){ toast('这份礼物不存在或已失效', 4000); return false; }
+    R.on = true; R.id = m[1]; R.data = data;
+    document.body.classList.add('recipient');
+    photos.slice().forEach(p => removePhoto(p.id));          // 清掉示例照片
+    const n = Math.min(data.p.length, MAX_PHOTOS);
+    const imgs = await Promise.all(Array.from({ length: n }, (_, i) => loadViaImg(sbPhotoUrl(R.id, i+1)).catch(() => null)));   // 并行下载
+    imgs.forEach((im, i) => {
+      if (!im) return;
+      const it = data.p[i] || {};
+      addPhoto(compressToCanvas(im, im.naturalWidth, im.naturalHeight),
+        { filter: FILTERS[it.f] ? it.f : 'none', note: String(it.n || '').slice(0, NOTE_MAX) });
+    });
+    if (data.s === 'B') setStyle('B');                       // 树形与送礼人一致
+    setStarName(String(data.to || ''));
+    setupRecipientIntro();
     return photos.length > 0;
-  } catch(e){ console.warn('分享链接解析失败', e); return false; }
+  } catch(e){ console.warn('礼物加载失败', e); toast('礼物加载失败，请检查网络后重试', 4000); return false; }
 }
+$('styleBtn').onclick = () => setStyle(style === 'A' ? 'B' : 'A');   // 树形切换：星光 ⇄ 冰晶
 
 /* ---- 点击 / 触屏：点照片开编辑；鼠标模式下点空白处切换聚合/绽放、拖动旋转 ---- */
 let drag = null;
@@ -1269,6 +1569,7 @@ addEventListener('pointerup', e => {
   const moved = drag.moved; drag = null;
   if (moved >= 5) return;                                   // 拖动不算点击
   const hit = pickPhoto(e.clientX, e.clientY);
+  if (R.on){ grabbed = (hit && hit !== grabbed) ? hit : null; return; }   // 收礼人：点照片看大图，再点放回；不能编辑
   if (hit) openEditor(hit);
   else if (S.mouseMode) S.target ? userScatter() : userFormTree();
 });
@@ -1417,15 +1718,16 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')){
 }
 
 const hideIntro = () => $('intro').classList.add('hide');
-$('startCam').onclick   = () => { hideIntro(); Music.start(); enableShake(); startHands(); };
-$('startMouse').onclick = () => { hideIntro(); Music.start(); enableShake(); enableMouseMode(''); };
+$('startCam').onclick   = () => { hideIntro(); Music.start(); enableShake(); startHands(); if (R.on) userFormTree(); };
+$('startMouse').onclick = () => { hideIntro(); Music.start(); enableShake(); enableMouseMode(''); if (R.on){ userFormTree(); setStatus('轻点照片，看看 TA 藏了什么'); } };
 $('music').textContent = '音乐：关';        // 浏览器禁止自动播放，用户点击开始后才会响
 showGesture('none');
 setStatus('等待开启');
 
 // 若是打开了他人的分享链接，先载入对方的树，再收起加载动画
 const shared = await loadShared();
-if (shared){ $('statusText').textContent = '系统状态：这是 TA 为你藏好的回忆'; toast('来自朋友的专属圣诞树 · 点击照片可查看备注', 4200); }
+if (shared) setStatus('这是一份给你的礼物');
+if (pendingInbox){ saveGift(pendingInbox); $('inbox').classList.remove('hide'); renderInbox(pendingInbox); }   // 打开私密回信链接 → 直接看回信
 window.__treeReady = true;
 setTimeout(() => $('loader').classList.add('hide'), 1500);   // 至少展示片刻“正在收集回忆星光...”
 </script>
