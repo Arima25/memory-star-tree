@@ -132,6 +132,16 @@
     .btn{padding:8px 10px;font-size:11px;letter-spacing:.1em}#status{font-size:12px}
     #tools{max-width:calc(100vw - 36px);bottom:calc(52px + env(safe-area-inset-bottom))}
     #editor .body{flex-direction:column}
+    /* 手机：面板更贴边、可滚动；用 dvh 避开浏览器地址栏和软键盘造成的高度变化 */
+    .panel{width:94vw;max-height:88vh;max-height:88dvh;padding:14px;gap:10px}
+    .panel h2{font-size:14px}
+    #endLetter{font-size:14px;line-height:1.9;max-height:40vh}
+    #editor img{width:80px}
+    #tools{gap:6px}
+    #fs{padding:8px 10px}
+    #intro h1{letter-spacing:.18em}
+    #intro p{letter-spacing:.14em}
+    #bigtip{letter-spacing:.25em}
   }
 </style>
 
@@ -1215,7 +1225,7 @@ function applySize(){
   pMat.uniforms.uPx.value = uniB.uPx.value = h*pixelRatio*0.5;
   camera.aspect = w/h;
   const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov/2));
-  const z = Math.max(15, 8.5/(tan*camera.aspect), 6.8/tan);      // 竖屏自动拉远
+  const z = Math.max(15, 6.2/(tan*camera.aspect), 6.8/tan);      // 竖屏自动拉远：保证最宽的冰晶树形也放得下（6.2=所需半宽，想让树更大就调小）
   camera.position.set(0, 0.6, z); camera.lookAt(0,0,0); camera.updateProjectionMatrix();
 }
 addEventListener('resize', applySize);
@@ -1557,15 +1567,51 @@ async function loadShared(){
 $('styleBtn').onclick = () => setStyle(style === 'A' ? 'B' : 'A');   // 树形切换：星光 ⇄ 冰晶
 
 /* ---- 点击 / 触屏：点照片开编辑；鼠标模式下点空白处切换聚合/绽放、拖动旋转 ---- */
-let drag = null;
-canvas.addEventListener('pointerdown', e => { drag = { x:e.clientX, y:e.clientY, last:e.clientX, moved:0 }; });
+/* 触屏 / 鼠标手势（Pointer Events，手机与电脑通用）：
+ *   单指拖动 = 旋转      双指捏合 = 缩放树      长按空白处(0.55 秒) = 聚合成树
+ *   轻点照片 = 查看/编辑   轻点空白处 = 炸开 / 聚合（收礼人模式下 = 放回照片） */
+let drag = null, pinch0 = null, lpTimer = null, lpFired = false;
+const ptrs = new Map();                                      // 当前按下的所有手指 / 鼠标键
+const LONG_PRESS_MS = 550;
+function endPointer(e){
+  ptrs.delete(e.pointerId);
+  if (ptrs.size < 2) pinch0 = null;
+  clearTimeout(lpTimer);
+}
+canvas.addEventListener('pointerdown', e => {
+  ptrs.set(e.pointerId, { x:e.clientX, y:e.clientY });
+  if (ptrs.size === 1){
+    drag = { x:e.clientX, y:e.clientY, last:e.clientX, moved:0 }; lpFired = false;
+    clearTimeout(lpTimer);
+    lpTimer = setTimeout(() => {                              // 长按空白处：聚合
+      if (drag && drag.moved < 8 && ptrs.size === 1 && !pickPhoto(drag.x, drag.y)){
+        lpFired = true; navigator.vibrate?.(15); userFormTree();
+      }
+    }, LONG_PRESS_MS);
+  } else if (ptrs.size === 2){                                // 第二根手指落下：进入捏合缩放
+    clearTimeout(lpTimer); if (drag) drag.moved = 999;        // 不再算“点击”
+    const [a, b] = [...ptrs.values()];
+    pinch0 = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, s: S.scaleTarget };
+  }
+});
 addEventListener('pointermove', e => {
+  if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, { x:e.clientX, y:e.clientY });
+  if (ptrs.size === 2 && pinch0){
+    if (!S.mouseMode) return;
+    const [a, b] = [...ptrs.values()];
+    S.scaleTarget = clamp(pinch0.s * (Math.hypot(a.x - b.x, a.y - b.y) / pinch0.d), SCALE_MIN, SCALE_MAX);
+    return;
+  }
   if (!drag) return;
   const dx = e.clientX - drag.last; drag.last = e.clientX; drag.moved += Math.abs(dx);
   if (S.mouseMode) treeGroup.rotation.y += dx*0.008;
 });
+addEventListener('pointercancel', e => { endPointer(e); drag = null; });
 addEventListener('pointerup', e => {
+  endPointer(e);
+  if (lpFired){ lpFired = false; drag = null; return; }       // 长按已处理，抬手不再当作点击
   if (!drag) return;
+  if (ptrs.size > 0){ return; }                               // 还有手指没抬起（捏合收尾）
   const moved = drag.moved; drag = null;
   if (moved >= 5) return;                                   // 拖动不算点击
   const hit = pickPhoto(e.clientX, e.clientY);
@@ -1673,6 +1719,7 @@ async function startHands(){
     setStatus('正在加载手势模型（首次约 16MB，请稍候）…');
     const landmarker = await createLandmarker();
     setStatus('手势识别已就绪（画面仅在本机处理）');
+    $('gesture').style.display = '';                           // 手机上默认隐藏的手势指示灯，启用摄像头后显示
     let last = 0, lastVideoTime = -1;
     const pump = now => {
       requestAnimationFrame(pump);
@@ -1687,7 +1734,7 @@ async function startHands(){
 function enableMouseMode(reason){
   S.mouseMode = true;
   setStatus((reason ? reason + '，' : '') + '已切换鼠标/触屏模式');
-  toast('点空白处切换聚合/绽放 · 拖动旋转 · 点照片写备注 · G 取图 · S 摇一摇', 4200);
+  toast(isMobile ? '拖动旋转 · 双指缩放 · 长按聚合 · 轻点空白处炸开 · 轻点照片' : '点空白处切换聚合/绽放 · 拖动旋转 · 点照片写备注 · G 取图 · S 摇一摇', 4800);
 }
 
 /* 摇一摇：监听 devicemotion，加速度突变累计成“抖动能量”。
@@ -1723,6 +1770,17 @@ $('startMouse').onclick = () => { hideIntro(); Music.start(); enableShake(); ena
 $('music').textContent = '音乐：关';        // 浏览器禁止自动播放，用户点击开始后才会响
 showGesture('none');
 setStatus('等待开启');
+
+/* 手机版：触屏为主，摄像头手势只是可选彩蛋 */
+if (isMobile){
+  $('startMouse').textContent = '开始（触屏）'; $('startMouse').style.opacity = 1;
+  $('startCam').textContent = '用摄像头手势（可选）'; $('startCam').style.opacity = .6;
+  $('startCam').before($('startMouse'));                          // 触屏按钮放在前面
+  $('introLine').textContent = '轻触屏幕，唤醒这棵星光圣诞树\n单指拖动旋转 · 双指缩放 · 长按聚合';
+  $('introSub').textContent = '摄像头手势是可选功能，画面只在本机处理，不会上传\n手机可晃动设备，让树抖一抖';
+  document.querySelector('#status small').textContent = '拖动旋转 · 双指缩放 · 长按聚合 · 轻点空白处炸开 · 轻点照片';
+  $('gesture').style.display = 'none';                            // 没开摄像头时不显示“未检测到手势”
+}
 
 // 若是打开了他人的分享链接，先载入对方的树，再收起加载动画
 const shared = await loadShared();
