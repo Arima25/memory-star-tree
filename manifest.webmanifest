@@ -1,0 +1,15 @@
+{
+  "name": "把回忆藏进一树星光",
+  "short_name": "星光树",
+  "description": "手势互动圣诞树：把照片与回忆藏进一树星光",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ]
+}
