@@ -419,7 +419,7 @@ ornMesh.frustumCulled = false;
     ornMesh.setColorAt(i, col);
   }
 }
-const SHOW_GLOW_BALLS = false;          // 树面上的发光红/金小球：想要回来就改成 true
+const SHOW_GLOW_BALLS = true;           // 树面上的发光红/金小球：不想要就改成 false
 ornMesh.visible = SHOW_GLOW_BALLS;
 treeGroup.add(ornMesh);
 const ornM = new THREE.Matrix4(), ornQ = new THREE.Quaternion(), ornPos = new THREE.Vector3(), ornScl = new THREE.Vector3();
@@ -961,7 +961,9 @@ const decorItems = [];
 }
 
 const dView = new THREE.Vector3();
+const SHOW_2D_DECOR = false;            // 2D 彩球 / 铃铛 / 雪花剪影：想要回来就改成 true
 function drawDecor(t, dt){
+  if (!SHOW_2D_DECOR) return;           // 关闭：不绘制，也不占性能
   const ctx = decorCtx, W = innerWidth, H = innerHeight;
   ctx.setTransform(decorDpr,0,0,decorDpr,0,0);
   ctx.clearRect(0,0,W,H);
