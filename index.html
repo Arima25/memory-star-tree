@@ -804,7 +804,7 @@ decorCanvas.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;point
 canvas.after(decorCanvas);                       // 紧跟 3D 画布，位于所有 UI 之下
 const decorCtx = decorCanvas.getContext('2d');
 const decorDpr = Math.min(window.devicePixelRatio || 1, 2);   // 独立于自适应分辨率，保证贴图清晰
-const BALL_K = 0.034, HANG_K = 0.042;
+const BALL_K = 0.019, HANG_K = 0.023;      // 装饰大小系数：嫌大就再调小，嫌小就调大
 const TAU_ = Math.PI * 2;
 const mixf = (a, b, t) => a + (b - a) * t;
 const smooth3 = (lo, hi, v) => { const f = clamp((v - lo) / (hi - lo)); return f*f*(3-2*f); };
