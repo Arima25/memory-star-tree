@@ -419,9 +419,12 @@ ornMesh.frustumCulled = false;
     ornMesh.setColorAt(i, col);
   }
 }
+const SHOW_GLOW_BALLS = false;          // 树面上的发光红/金小球：想要回来就改成 true
+ornMesh.visible = SHOW_GLOW_BALLS;
 treeGroup.add(ornMesh);
 const ornM = new THREE.Matrix4(), ornQ = new THREE.Quaternion(), ornPos = new THREE.Vector3(), ornScl = new THREE.Vector3();
 function updateOrnaments(p){
+  if (!SHOW_GLOW_BALLS) return;                 // 关闭时不用每帧计算
   for (let i=0;i<ORNAMENTS;i++){
     const o = orn[i];
     const q = clamp((p - o.delay)/0.65, 0, 1), e = smooth(q), inv = 1-e;
