@@ -415,7 +415,8 @@ ornMesh.frustumCulled = false;
       delay: Math.random()*0.35, size: rnd(0.7, 1.5)
     });
     // 数值 >1 让 Bloom 把它们照亮；一半红、一半金
-    if (i%2) col.setRGB(1.5, 0.08, 0.08); else col.setRGB(1.5, 1.1, 0.25);
+    // 红色的亮度要够高才能越过 Bloom 阈值而发光，同时绿/蓝压到几乎为 0 才保持是红色而不是粉色
+    if (i%2) col.setRGB(4.5, 0.03, 0.03); else col.setRGB(1.5, 1.1, 0.25);
     ornMesh.setColorAt(i, col);
   }
 }
