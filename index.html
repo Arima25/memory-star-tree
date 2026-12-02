@@ -167,6 +167,7 @@
   <button id="music" class="btn">音乐：开</button>
   <button id="musicUp" class="btn">换音乐</button>
   <button id="styleBtn" class="btn">树形：星光</button>
+  <button id="dreamBtn" class="btn">梦幻圣诞</button>
   <button id="share" class="btn">分享</button>
   <button id="inboxBtn" class="btn">回信</button>
 </div>
@@ -1165,6 +1166,7 @@ function updatePhotos(t, dt, e){
 let frames = 0, accT = 0, lastAdapt = 0;
 function frame(){
   requestAnimationFrame(frame);
+  if (document.body.classList.contains('dreaming')) return;   // 梦幻圣诞全屏播放时，暂停主场景渲染省电
   const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
 
   // 进度：聚合约 1.7 秒（螺旋），炸开约 0.3 秒（近乎瞬间）
@@ -1564,6 +1566,13 @@ async function loadShared(){
     return photos.length > 0;
   } catch(e){ console.warn('礼物加载失败', e); toast('礼物加载失败，请检查网络后重试', 4000); return false; }
 }
+/* 梦幻圣诞：独立的 3D 粒子动画（dream.js，点击时才加载）；地址加 ?dream=1 可直接播放 */
+async function playDream(){
+  try { toast('正在铺开星空…', 1200); const m = await import('./dream.js'); await m.openDream(); }
+  catch(e){ console.warn(e); toast('梦幻圣诞加载失败，请检查网络后重试', 3500); }
+}
+$('dreamBtn').onclick = playDream;
+if (urlParams.get('dream') === '1') setTimeout(playDream, 400);
 $('styleBtn').onclick = () => setStyle(style === 'A' ? 'B' : 'A');   // 树形切换：星光 ⇄ 冰晶
 
 /* ---- 点击 / 触屏：点照片开编辑；鼠标模式下点空白处切换聚合/绽放、拖动旋转 ---- */
