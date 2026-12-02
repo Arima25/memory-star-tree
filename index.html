@@ -1163,7 +1163,7 @@ function updatePhotos(t, dt, e){
   if (cap !== lastCaption){ lastCaption = cap; const el=$('caption'); if (cap){ el.textContent = cap; el.classList.add('show'); } else el.classList.remove('show'); }
 }
 
-let frames = 0, accT = 0, lastAdapt = 0;
+let frames = 0, accT = 0, lastAdapt = 0, goodSecs = 0;
 function frame(){
   requestAnimationFrame(frame);
   if (document.body.classList.contains('dreaming')) return;   // 梦幻圣诞全屏播放时，暂停主场景渲染省电
@@ -1206,17 +1206,19 @@ function frame(){
   star.scale.setScalar((0.55 + 0.45*e) * (1 + Math.sin(t*3)*0.06));
 
   updatePhotos(t, dt, e);
-  composer.render();
-
-  // 自适应分辨率：帧率不足时降低渲染分辨率，保持流畅
+  // 自适应分辨率：帧率不足时降低渲染分辨率。必须在 render 之前改尺寸——改尺寸会清空画布，
+  // 若放在 render 之后，这一帧就会显示成黑屏（冰晶树在手机上曾因此不停闪黑）。
+  // 只降不升（升回去会再次掉帧，造成反复缩放闪烁）；桌面端保留“稳定很久才升”。
   frames++; accT += dt;
   if (accT >= 1){
     const fps = frames/accT; frames = 0; accT = 0; const now = performance.now();
-    if (now - lastAdapt > 2000){
-      if (fps < 52 && pixelRatio > 0.8){ pixelRatio = Math.max(0.8, pixelRatio-0.2); applySize(); lastAdapt = now; }
-      else if (fps > 59 && pixelRatio < maxPixelRatio){ pixelRatio = Math.min(maxPixelRatio, pixelRatio+0.1); applySize(); lastAdapt = now; }
+    if (now - lastAdapt > 3000){
+      if (fps < 52 && pixelRatio > 0.8){ pixelRatio = Math.max(0.8, pixelRatio-0.2); applySize(); lastAdapt = now; goodSecs = 0; }
+      else if (fps > 59 && pixelRatio < maxPixelRatio && !isMobile){ if (++goodSecs >= 8){ pixelRatio = Math.min(maxPixelRatio, pixelRatio+0.1); applySize(); lastAdapt = now; goodSecs = 0; } }
+      else if (fps <= 59) goodSecs = 0;
     }
   }
+  composer.render();
 }
 
 function applySize(){
