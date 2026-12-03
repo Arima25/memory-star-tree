@@ -173,6 +173,7 @@
   <button id="music" class="btn">音乐：开</button>
   <button id="musicUp" class="btn">换音乐</button>
   <button id="styleBtn" class="btn">树形：星光</button>
+  <button id="dreamBtn" class="btn">梦幻圣诞</button>
   <button id="share" class="btn">分享</button>
   <button id="inboxBtn" class="btn">回信</button>
 </div>
@@ -371,7 +372,7 @@ const FILTERS = { none:'原图', vintage:'复古胶片', xmas:'圣诞红调' };
 const canvas = $('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias:false, powerPreference:'high-performance' });
 let pixelRatio = Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2);
-const maxPixelRatio = pixelRatio;
+let maxPixelRatio = pixelRatio;
 renderer.setPixelRatio(pixelRatio);
 
 const scene = new THREE.Scene();
@@ -792,7 +793,7 @@ const AURORA_FRAG = /* glsl */`
   }`;
 
 function buildStyleB(){
-  const total = clamp(PARTICLES*2, 8000, 1200000);          // 冰晶树需要更密的粒子才有“针叶”质感
+  const total = clamp(isMobile ? Math.round(PARTICLES*1.1) : PARTICLES*2, 8000, 1200000);   // 手机上减粒子，避免 GPU 过载掉线          // 冰晶树需要更密的粒子才有“针叶”质感
   const lowerN = Math.round(total*0.24), upperN = Math.round(total*0.143), baseN = total - lowerN - upperN;
   const rand = seededRandom(181224);
   const H = TREE_H;
@@ -924,6 +925,7 @@ function applyStyle(s){
   // 星星换色：A 暖金，B 冰白
   if (s === 'B'){ starHalo.material.color.set(0x9fd0ff); bloom.strength = 0.85; bloom.threshold = 0.35; }
   else           { starHalo.material.color.set(0xFFD700); bloom.strength = 0.55; bloom.threshold = 0.75; }
+  if (isMobile){ maxPixelRatio = s === 'B' ? 1 : Math.min(window.devicePixelRatio || 1, 1.5); pixelRatio = Math.min(pixelRatio, maxPixelRatio); applySize(); }   // 手机冰晶树：渲染分辨率封顶 1
   applyStarTint();
   placeOrnaments();
   const btn = $('styleBtn'); if (btn) btn.textContent = '树形：' + STYLE_NAMES[s];
@@ -1169,9 +1171,10 @@ function updatePhotos(t, dt, e){
   if (cap !== lastCaption){ lastCaption = cap; const el=$('caption'); if (cap){ el.textContent = cap; el.classList.add('show'); } else el.classList.remove('show'); }
 }
 
-let frames = 0, accT = 0, lastAdapt = 0;
+let frames = 0, accT = 0, lastAdapt = 0, goodSecs = 0;
 function frame(){
   requestAnimationFrame(frame);
+  if (document.body.classList.contains('dreaming')) return;   // 梦幻圣诞全屏播放时，暂停主场景渲染省电
   const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
 
   // 进度：聚合约 1.7 秒（螺旋），炸开约 0.3 秒（近乎瞬间）
@@ -1211,19 +1214,31 @@ function frame(){
   star.scale.setScalar((0.55 + 0.45*e) * (1 + Math.sin(t*3)*0.06));
 
   updatePhotos(t, dt, e);
-  composer.render();
-
-  // 自适应分辨率：帧率不足时降低渲染分辨率，保持流畅
+  // 自适应分辨率：帧率不足时降低渲染分辨率。必须在 render 之前改尺寸——改尺寸会清空画布，
+  // 若放在 render 之后，这一帧就会显示成黑屏（冰晶树在手机上曾因此不停闪黑）。
+  // 只降不升（升回去会再次掉帧，造成反复缩放闪烁）；桌面端保留“稳定很久才升”。
   frames++; accT += dt;
   if (accT >= 1){
-    const fps = frames/accT; frames = 0; accT = 0; const now = performance.now();
-    if (now - lastAdapt > 2000){
-      if (fps < 52 && pixelRatio > 0.8){ pixelRatio = Math.max(0.8, pixelRatio-0.2); applySize(); lastAdapt = now; }
-      else if (fps > 59 && pixelRatio < maxPixelRatio){ pixelRatio = Math.min(maxPixelRatio, pixelRatio+0.1); applySize(); lastAdapt = now; }
+    const fps = dbgFps = frames/accT; frames = 0; accT = 0; const now = performance.now();
+    if (now - lastAdapt > 3000){
+      if (fps < 52 && pixelRatio > 0.8){ pixelRatio = Math.max(0.8, pixelRatio-0.2); applySize(); lastAdapt = now; goodSecs = 0; }
+      else if (fps > 59 && pixelRatio < maxPixelRatio && !isMobile){ if (++goodSecs >= 8){ pixelRatio = Math.min(maxPixelRatio, pixelRatio+0.1); applySize(); lastAdapt = now; goodSecs = 0; } }
+      else if (fps <= 59) goodSecs = 0;
     }
   }
+  composer.render();
 }
 
+/* 诊断：地址加 ?debug=1，屏幕左下显示帧率 / 分辨率 / WebGL 掉线次数（排查手机闪屏用） */
+let ctxLost = 0, dbgEl = null, dbgFps = 0;
+canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); ctxLost++; });
+canvas.addEventListener('webglcontextrestored', () => { applySize(); });
+if (urlParams.get('debug') === '1'){
+  dbgEl = document.createElement('div');
+  dbgEl.style.cssText = 'position:fixed;left:8px;top:50%;z-index:99;font:11px/1.4 monospace;color:#0f0;background:rgba(0,0,0,.6);padding:4px 6px;pointer-events:none;white-space:pre';
+  document.body.appendChild(dbgEl);
+  setInterval(() => { dbgEl.textContent = `fps ${dbgFps.toFixed(0)}  pr ${pixelRatio.toFixed(1)}/${maxPixelRatio.toFixed(1)}\nstyle ${style}  ctxLost ${ctxLost}\ncalls ${renderer.info.render.calls}  pts ${(renderer.info.render.points/1000).toFixed(0)}k`; }, 500);
+}
 function applySize(){
   const w = innerWidth, h = innerHeight;
   renderer.setPixelRatio(pixelRatio); renderer.setSize(w, h, false);
@@ -1583,6 +1598,13 @@ async function loadShared(){
     return photos.length > 0;
   } catch(e){ console.warn('礼物加载失败', e); toast('礼物加载失败，请检查网络后重试', 4000); return false; }
 }
+/* 梦幻圣诞：独立的 3D 粒子动画（dream.js，点击时才加载）；地址加 ?dream=1 可直接播放 */
+async function playDream(){
+  try { toast('正在铺开星空…', 1200); const m = await import('./dream.js'); await m.openDream(); }
+  catch(e){ console.warn(e); toast('梦幻圣诞加载失败，请检查网络后重试', 3500); }
+}
+$('dreamBtn').onclick = playDream;
+if (urlParams.get('dream') === '1') setTimeout(playDream, 400);
 $('styleBtn').onclick = () => setStyle(style === 'A' ? 'B' : 'A');   // 树形切换：星光 ⇄ 冰晶
 
 /* ---- 点击 / 触屏：点照片开编辑；鼠标模式下点空白处切换聚合/绽放、拖动旋转 ---- */
