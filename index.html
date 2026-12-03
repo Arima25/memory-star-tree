@@ -11,9 +11,15 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600&display=swap" rel="stylesheet">
+<!-- 字体自托管：不再请求 fonts.googleapis.com（中国大陆不可达，会一直等到超时） -->
+<style>
+@font-face{font-family:'Cinzel';font-style:normal;font-weight:400 700;font-display:swap;
+  src:url('assets/fonts/cinzel-latin.woff2') format('woff2');
+  unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;}
+@font-face{font-family:'Cinzel';font-style:normal;font-weight:400 700;font-display:swap;
+  src:url('assets/fonts/cinzel-latin-ext.woff2') format('woff2');
+  unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF;}
+</style>
 
 <style>
   /* ---------- 主题：深色模式纯黑，浅色模式为暮色深蓝（粒子为加色混合，背景必须偏暗） ---------- */
@@ -147,8 +153,8 @@
 
 <script type="importmap">
 { "imports": {
-    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
-    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+    "three": "./vendor/three/three.module.js",
+    "three/addons/": "./vendor/three/"
 } }
 </script>
 </head>
@@ -231,6 +237,7 @@
           <option value="1440">1440（最清晰，文件更大）</option>
         </select>
       </label>
+      <p style="margin:0;opacity:.65;font-size:12px;line-height:1.8">已上传的自选音乐会随礼物发送；没有自选音乐时使用默认曲目。</p>
       <label class="inline"><input type="checkbox" id="shLock"> 设置解锁时间（到时间才能打开，不勾选则随时可看）</label>
       <input type="datetime-local" id="shLockAt" style="display:none">
     </div>
@@ -351,7 +358,7 @@ const PHOTO_MAX_PX = isMobile ? 800 : 1080;   // 屏幕上用的纹理最长边�
 const FULL_MAX_PX = 1440;        // 本地保留的“分享用高清原图”最长边；分享时作者可再选 720 / 1080 / 1440
 const NOTE_MAX = 80;
 const LETTER_MAX = 600, NAME_MAX = 20, REPLY_MAX = 800;
-/* 后端：Supabase（只存礼物的照片、文字和回信）。下面的 anon key 设计上就是公开放在前端的，
+/* 后端：Supabase（存礼物的照片、音乐、文字和回信）。下面的 anon key 设计上就是公开放在前端的，
  * 真正的权限由数据库的行级安全策略（RLS）控制：只能新增、不能浏览/修改/删除别人的数据。 */
 const SB_URL = 'https://vzxanjcueegozdwarcil.supabase.co';
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZ6eGFuamN1ZWVnb3pkd2FyY2lsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYxNDU3ODksImV4cCI6MjExMTcyMTc4OX0.zwgakli4AMi_ISavggYZDZg2rl53428liGeuKETW5zo';
@@ -1306,7 +1313,7 @@ $('edNote').addEventListener('keydown', e => e.stopPropagation());   // 输入�
  * 默认：WebAudio 实时合成的公版曲目《Jingle Bells》音乐盒版（无需任何音频文件）。
  * 《All I Want For Christmas Is You》受版权保护，不能内置/外链，可点“换音乐”上传自己的文件。 */
 const Music = {
-  ctx:null, timer:null, loopGain:null, audio:new Audio(), useFile:false, playing:false,
+  ctx:null, timer:null, loopGain:null, audio:new Audio(), file:null, useFile:false, playing:false,
   // [MIDI 音高, 拍数]
   melody:[[64,1],[64,1],[64,2],[64,1],[64,1],[64,2],[64,1],[67,1],[60,1.5],[62,.5],[64,4],
           [65,1],[65,1],[65,1.5],[65,.5],[65,1],[64,1],[64,1],[64,.5],[64,.5],[62,1],[62,1],[64,1],[62,2],[67,2]],
@@ -1338,14 +1345,17 @@ const Music = {
     }
     this.timer = setTimeout(() => { if (this.playing && !this.useFile) this.loop(); }, (tt - ctx.currentTime + 1.2)*1000);
   },
-  useFileUrl(url){
-    this.stop(); this.useFile = true; this.audio.src = url; this.start();
+  useFileUrl(url, autoplay=true){
+    this.stop(); this.useFile = true; this.audio.src = url;
+    if (autoplay) this.start();
   }
 };
 $('music').onclick = () => Music.playing ? Music.stop() : Music.start();
 $('musicUp').onclick = () => $('audioFile').click();
 $('audioFile').onchange = e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  if (f.type && !f.type.startsWith('audio/')) return toast('请选择音频文件');
+  Music.file = f;
   Music.useFileUrl(URL.createObjectURL(f)); toast('已切换为：' + f.name.slice(0,30));
 };
 
@@ -1354,18 +1364,22 @@ $('audioFile').onchange = e => {
  *   页面地址#g=<12位礼物编号>            → 发给收礼人
  *   页面地址#r=<礼物编号>.<24位取信口令>  → 只给自己，用来看收礼人的回信
  * 取信口令只存在你的浏览器和这条私密链接里，数据库里只保存它的 SHA-256 哈希。
- * 照片（JPEG）存在存储桶 gifts/<编号>/<序号>.jpg；文字、滤镜、树形、解锁时间存在 gifts 表。 */
+ * 照片与音乐存在存储桶 gifts/<编号>/；文字、滤镜、树形、音乐标记和解锁时间存在 gifts 表。 */
 const sbHeaders = (extra={}) => ({ apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, ...extra });
 async function sbRpc(fn, args){
   const r = await fetch(`${SB_URL}/rest/v1/rpc/${fn}`, { method:'POST', headers: sbHeaders({'Content-Type':'application/json'}), body: JSON.stringify(args) });
   if (!r.ok) throw new Error(`${fn} ${r.status}`);
   return r.json();
 }
-async function sbUpload(path, blob){
-  const r = await fetch(`${SB_URL}/storage/v1/object/gifts/${path}`, { method:'POST', headers: sbHeaders({'Content-Type':'image/jpeg'}), body: blob });
-  if (!r.ok) throw new Error(`upload ${r.status}`);
+async function sbUpload(path, blob, contentType='image/jpeg'){
+  const r = await fetch(`${SB_URL}/storage/v1/object/gifts/${path}`, { method:'POST', headers: sbHeaders({'Content-Type':contentType}), body: blob });
+  if (!r.ok){
+    const detail = (await r.text()).slice(0, 240);
+    throw new Error(`upload ${r.status} (${contentType})${detail ? ': ' + detail : ''}`);
+  }
 }
 const sbPhotoUrl = (gid, i) => `${SB_URL}/storage/v1/object/public/gifts/${gid}/${i}.jpg`;
+const sbMusicUrl = gid => `${SB_URL}/storage/v1/object/public/gifts/${gid}/music`;
 const rndStr = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); return [...a].map(v => 'abcdefghijklmnopqrstuvwxyz0123456789'[v % 36]).join(''); };
 const sha256hex = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map(b => b.toString(16).padStart(2,'0')).join('');
 const myGifts = () => { try { return JSON.parse(localStorage.getItem('myGifts') || '[]'); } catch(e){ return []; } };
@@ -1432,7 +1446,11 @@ async function createGift(){
       await sbUpload(`${gid}/${i+1}.jpg`, blob);
       items.push({ f: p.filter, n: p.note });
     }
-    const data = { v:2, s:style, to, from, letter, unlock, p:items };
+    if (Music.file){
+      toast('正在上传自选音乐…', 60000);
+      await sbUpload(`${gid}/music`, Music.file, Music.file.type || 'application/octet-stream');
+    }
+    const data = { v:2, s:style, to, from, letter, unlock, p:items, music:!!Music.file };
     const r = await fetch(`${SB_URL}/rest/v1/gifts`, { method:'POST', headers: sbHeaders({'Content-Type':'application/json', Prefer:'return=minimal'}),
       body: JSON.stringify({ id: gid, owner_hash: await sha256hex(okey), data }) });
     if (!r.ok) throw new Error('gift ' + r.status);
@@ -1560,6 +1578,7 @@ async function loadShared(){
     });
     if (data.s === 'B') setStyle('B');                       // 树形与送礼人一致
     setStarName(String(data.to || ''));
+    if (data.music === true) Music.useFileUrl(sbMusicUrl(R.id), false);
     setupRecipientIntro();
     return photos.length > 0;
   } catch(e){ console.warn('礼物加载失败', e); toast('礼物加载失败，请检查网络后重试', 4000); return false; }
@@ -1697,8 +1716,8 @@ function onResults(res){
 /* MediaPipe Tasks Vision 0.10.3 的 HandLandmarker（动态 import：即使 CDN 失败也只会降级为鼠标模式）。
  * 注意：@mediapipe/hands 包没有 0.10.3 版本，0.10.3 属于 @mediapipe/tasks-vision。
  * 推理（wasm + 模型）全部在本机浏览器内运行，摄像头画面不会上传。 */
-const MP_BASE = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3';
-const MP_MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+const MP_BASE = './vendor/mediapipe';
+const MP_MODEL = './vendor/mediapipe/hand_landmarker.task';
 
 async function createLandmarker(){
   const { FilesetResolver, HandLandmarker } = await import(`${MP_BASE}/vision_bundle.mjs`);
