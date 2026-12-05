@@ -418,6 +418,100 @@ const glowTex = makeGlowTexture();
 
 /* ============ 4. 装饰球 / 雪花 / 飞升粒子 / 星星 ============ */
 
+/* ★ 原版“星光”树（默认形态，原样恢复，独立粒子系统）★ */
+/* ============ 3. 星光粒子（GPU 驱动） ============
+ * CPU 只在启动时生成一次“树上位置 / 散开位置 / 随机量”，之后每帧只更新 uP、uTime 两个 uniform，
+ * 位置插值、螺旋聚合、漂浮、闪烁、颜色渐变全部在顶点着色器里算 —— 所以粒子数几乎不影响 CPU。
+ * 想改动画曲线：改下面的 VERT。想改颜色：改 COL_GOLD / COL_BLUE。 */
+const treePos = new Float32Array(PARTICLES*3);   // → geometry 的 position（树形态）
+const scatPos = new Float32Array(PARTICLES*3);   // → aScat（炸开形态）
+const aRnd    = new Float32Array(PARTICLES*4);   // x=聚合延迟 y=相位 z=颜色混合 w=大小/闪烁随机
+for (let i=0;i<PARTICLES;i++){
+  const t = Math.pow(Math.random(), 0.85);       // 0=树底 1=树尖
+  let ang, r;
+  if (Math.random() < 0.7){                       // 70% 沿螺旋彩带
+    ang = t*Math.PI*2*8 + (Math.random()<0.5?0:Math.PI) + (Math.random()-.5)*0.5;
+    r = (1-t)*TREE_R*rnd(0.82,1.0);
+  } else {                                        // 30% 体积填充
+    ang = Math.random()*Math.PI*2; r = (1-t)*TREE_R*Math.sqrt(Math.random());
+  }
+  treePos[i*3]=Math.cos(ang)*r; treePos[i*3+1]=TREE_BASE+t*TREE_H; treePos[i*3+2]=Math.sin(ang)*r;
+
+  const u = Math.random()*2-1, th = Math.random()*Math.PI*2, rr = rnd(3,9.5)*Math.cbrt(Math.random()*0.8+0.2), s = Math.sqrt(1-u*u);
+  scatPos[i*3]=Math.cos(th)*s*rr*1.15; scatPos[i*3+1]=u*rr*0.9; scatPos[i*3+2]=Math.sin(th)*s*rr;
+
+  aRnd[i*4]=Math.random()*0.35; aRnd[i*4+1]=Math.random()*6.2832; aRnd[i*4+2]=Math.random(); aRnd[i*4+3]=Math.random();
+}
+
+const VERT = /* glsl */`
+  uniform float uP;        // 聚合进度 0=炸开 1=成树
+  uniform float uTime;
+  uniform float uSize;     // 基础点大小
+  uniform float uPx;       // 视口高度(像素)/2，用于大小衰减
+  uniform vec3  uGold;
+  uniform vec3  uBlue;
+  attribute vec3 aScat;
+  attribute vec4 aRnd;
+  varying vec3 vCol;
+  varying float vA;
+  void main(){
+    // 每个粒子有各自的延迟，使聚合/炸开呈现先后层次
+    float q = clamp((uP - aRnd.x) / 0.65, 0.0, 1.0);
+    float e = q*q*(3.0-2.0*q);
+    float inv = 1.0 - e;
+    vec3 p = mix(aScat, position, e);
+    // 散开时的漂浮
+    float ph = aRnd.y;
+    p += vec3(sin(uTime*0.6+ph), cos(uTime*0.5+ph*1.3), sin(uTime*0.7+ph*0.7)) * 0.38 * inv;
+    // 绕 Y 轴旋转 → 聚合时的螺旋收拢
+    float a = inv*3.2; float ca = cos(a), sa = sin(a);
+    p.xz = vec2(p.x*ca - p.z*sa, p.x*sa + p.z*ca);
+
+    // 暖金 → 淡蓝 渐变：约 35% 的粒子偏蓝，树越高蓝色越多，形成星光感
+    float hMix = clamp((position.y - ${TREE_BASE.toFixed(1)}) / ${TREE_H.toFixed(1)}, 0.0, 1.0);
+    float m = smoothstep(0.55, 0.95, aRnd.z * 0.75 + hMix * 0.35);
+    vCol = mix(uGold, uBlue, m) * (0.65 + 0.35*aRnd.w);
+
+    // 闪烁
+    float tw = 0.6 + 0.4*sin(uTime*(1.5+aRnd.w*3.0) + ph*5.0);
+    vec4 mv = modelViewMatrix * vec4(p, 1.0);
+    gl_Position = projectionMatrix * mv;
+    // 树尖粒子在加色混合下会叠成一根发光柱：越靠近树尖，点越小、越淡
+    float tip = smoothstep(0.78, 1.0, hMix);
+    gl_PointSize = uSize * (0.6 + 0.8*aRnd.w) * (1.0 - 0.45*tip) * uPx / -mv.z;
+    // 与场景雾效一致的深度淡出
+    vA = tw * (1.0 - smoothstep(14.0, 40.0, -mv.z)) * (1.0 - 0.8*tip);
+  }`;
+const FRAG = /* glsl */`
+  uniform sampler2D uMap;
+  uniform float uOpacity;
+  varying vec3 vCol;
+  varying float vA;
+  void main(){
+    float a = texture2D(uMap, gl_PointCoord).a;
+    gl_FragColor = vec4(vCol, a * vA * uOpacity);
+  }`;
+
+// 粒子越多，单点越小越淡，避免百万粒子时叠加过曝
+const densityK = clamp(Math.sqrt(8000/PARTICLES), 0.18, 1.4);
+const pGeo = new THREE.BufferGeometry();
+pGeo.setAttribute('position', new THREE.BufferAttribute(treePos, 3));
+pGeo.setAttribute('aScat',    new THREE.BufferAttribute(scatPos, 3));
+pGeo.setAttribute('aRnd',     new THREE.BufferAttribute(aRnd, 4));
+const pMat = new THREE.ShaderMaterial({
+  vertexShader: VERT, fragmentShader: FRAG,
+  uniforms: {
+    uP:{value:0}, uTime:{value:0}, uSize:{value:0.24*densityK}, uPx:{value:400},
+    uGold:{value:new THREE.Vector3(...COL_GOLD)}, uBlue:{value:new THREE.Vector3(...COL_BLUE)},
+    uMap:{value:glowTex}, uOpacity:{value: clamp(densityK*0.9, 0.2, 0.8)}
+  },
+  transparent:true, depthWrite:false, blending:THREE.AdditiveBlending
+});
+const treePoints = new THREE.Points(pGeo, pMat);
+treePoints.frustumCulled = false;   // 位置在着色器里变化，包围盒不可信
+treeGroup.add(treePoints);
+
+
 /* 4.1 树体装饰球：红色和金色发光小球（InstancedMesh，一次绘制）。
  *     与粒子同样的“延迟 + 螺旋”规则，保证炸开/聚合时一起运动。 */
 const orn = [];                                    // {tree:[x,y,z], scat:[x,y,z], delay, size}
@@ -440,7 +534,7 @@ ornMesh.frustumCulled = false;
     ornMesh.setColorAt(i, col);
   }
 }
-const SHOW_GLOW_BALLS = false;           // 树面上的发光红/金小球：不想要就改成 false
+const SHOW_GLOW_BALLS = true;           // 树面上的发光红/金小球：不想要就改成 false
 ornMesh.visible = SHOW_GLOW_BALLS;
 treeGroup.add(ornMesh);
 const ornM = new THREE.Matrix4(), ornQ = new THREE.Quaternion(), ornPos = new THREE.Vector3(), ornScl = new THREE.Vector3();
@@ -522,9 +616,10 @@ const star = new THREE.Group(); let starMat, starHalo;
  * 有名字时星星不再整圈旋转，而是缓缓左右摆动，保证名字始终朝向观众。 */
 let starName = '', starNameMesh = null;
 /* 星星颜色：暖白金。刻了名字时把亮度压到约 45%，否则光晕会把字冲成一片白 */
+let starBlue = true;                                                         // 原版冰晶的星星是冰蓝白，其余形态是暖白金
 function applyStarTint(){
-  const k = starName ? 0.28 : 1;                                             // 暖白金：树顶是全场最亮的光源
-  starMat.color.setRGB(2.4*k, 2.0*k, 1.2*k);
+  const k = starName ? 0.28 : 1, b = starBlue ? [1.2,1.5,1.9] : [2.4,2.0,1.2];
+  starMat.color.setRGB(b[0]*k, b[1]*k, b[2]*k);
   starHalo.material.opacity = starName ? 0.3 : 0.5;
 }
 function setStarName(name){
@@ -556,7 +651,7 @@ function setStarName(name){
  *  ---------------------------------------------------------------------
  *  形态：B 冰晶圣诞树 · H 爱心 · G 圣诞树+礼物盒 · F 粉白折纸花束 · S 螺旋圣诞树
  *  做法：粒子总数固定为 POOL_N。CPU 只在“第一次需要某个形态时”为每个粒子生成一份目标坐标/颜色/大小
- *        （FP/FC/FZ 三组数组，每个形态一份）；顶点着色器根据 uFrom/uTo/uK 在两个形态之间
+ *        （FP/FC 两组数组，每个形态一份）；顶点着色器根据 uFrom/uTo/uK 在两个形态之间
  *        做带随机延迟 + 螺旋弧线的平滑插值，所以切换树形时粒子是“流”过去的，而不是闪现。
  *  聚合/炸开（握拳、张掌）仍由 uP 驱动：对任何形态都一样生效，手势代码一行没动。
  *  大小的符号有特殊含义（仅在该形态下）：大小为负 = “游离粒子”——
@@ -564,24 +659,25 @@ function setStarName(name){
  *        在 uMode=1 的形态里向下飘落（花束的粉色花瓣）。
  *  想调：各 gen* 函数里的颜色 / 大小 / 占比；SHADER 里的呼吸、闪烁系数。
  * ===================================================================== */
-const NF = 5;
-const STYLE_NAMES = { B:'冰晶', H:'爱心', G:'礼盒', F:'花束', S:'螺旋' };
-const STYLE_ORDER = ['B','H','G','F','S'];
-const FORM_IDX = { B:0, H:1, G:2, F:3, S:4 };
-let style = 'B', switching = false;
+const NF = 6;
+/* 6 种形态：B 原版冰晶（蓝银针叶 + 红金灯，保持原样） · L 金银冰晶 · H 爱心 · G 圣诞树+礼盒 · F 纸艺花束 · S 螺旋树
+ * 形态编号（着色器/数组里的下标）：0 金银冰晶 · 1 爱心 · 2 礼盒 · 3 花束 · 4 螺旋 · 5 原版冰晶 */
+const STYLE_NAMES = { A:'星光', B:'冰晶', L:'金银', H:'爱心', G:'礼盒', F:'花束', S:'螺旋' };
+const STYLE_ORDER = ['A','B','L','H','G','F','S'];
+const FORM_IDX = { L:0, H:1, G:2, F:3, S:4, B:5, A:0 };
+let style = 'A', switching = false;                                     // 默认仍是原版“星光”
 const POOL_N = clamp(Math.round(PARTICLES * (isMobile ? 1.1 : 1.2)), 8000, 400000);
-const FP = Array.from({length:NF}, () => new Float32Array(POOL_N*3));      // 各形态的目标坐标
+const FP = Array.from({length:NF}, () => new Float32Array(POOL_N*4));      // 各形态的目标坐标 xyz + 点大小 w（负数 = 游离粒子）
 const FC = Array.from({length:NF}, () => new Float32Array(POOL_N*3));      // 各形态的颜色（亮度已烘焙进去；螺旋形态存 [色相, 亮度, 0]）
-const FZ = Array.from({length:NF}, () => new Float32Array(POOL_N));        // 各形态的点大小（负数 = 游离粒子）
 const FW = new Float32Array(POOL_N);                                       // 游离粒子的环绕角速度
-const fBuilt = [false,false,false,false,false];
+const fBuilt = [false,false,false,false,false,false];
 const SC_B = TREE_H / 2.54, R_B = 1.29 * SC_B, TAPER_B = 0.84;             // 冰晶树的底部半径与收拢指数
 function seededRandom(seed){ let s = seed >>> 0; return () => { s = (Math.imul(1664525, s) + 1013904223) >>> 0; return s / 4294967296; }; }
 const uniB = { uPx:{value:400}, uSizeB:{value:0.05}, uBright:{value:1.0} };   // 与 applySize 共用的像素比例等
 const HEART_K = 0.36, HEART_Y = 0.2;
 
 function put(f, i, x, y, z, c, s){
-  const P = FP[f], C = FC[f]; P[i*3] = x; P[i*3+1] = y; P[i*3+2] = z; C[i*3] = c[0]; C[i*3+1] = c[1]; C[i*3+2] = c[2]; FZ[f][i] = s;
+  const P = FP[f], C = FC[f]; P[i*4] = x; P[i*4+1] = y; P[i*4+2] = z; P[i*4+3] = s; C[i*3] = c[0]; C[i*3+1] = c[1]; C[i*3+2] = c[2];
 }
 const mixc = (a, b, t) => [a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t, a[2]+(b[2]-a[2])*t];
 const scl = (c, k) => [c[0]*k, c[1]*k, c[2]*k];
@@ -611,13 +707,21 @@ class Sampler{
 }
 
 /* =====================================================================
- *  形态 0：冰晶圣诞树（原有，保留）—— 暖金 + 银白，饱满锥形，脚下一圈银色星轨
+ *  形态 0 / 5：冰晶圣诞树（共用同一套枝条+针叶的坐标，只是配色不同）
+ *   · 5 = 原版冰晶：蓝银针叶、白色灯珠、红/金点缀灯、蓝银星轨 —— 保持最初的样子，不改
+ *   · 0 = 金银冰晶：暖金 + 银白，去掉红色光斑
+ *  参数 pal 决定颜色；坐标/大小/占比完全一致，所以两者之间的切换只是颜色渐变
  * ===================================================================== */
-function genIce(){
-  const r = seededRandom(181224), N = POOL_N, H = TREE_H;
+const ICE_PALS = {
+  5: { dust:[0.208,0.416,0.755], silver:[0.68,0.85,1.0], lamp:[0.96,0.98,1.0], accA:[1.0,0.05,0.08], accB:[1.0,0.53,0.08], mist:[0.4,0.6,0.9],
+       needleK:0.85, lampK:0.95, accK:1.25, ringA:[0.208,0.416,0.755], ringB:[0.68,0.85,1.0], garland:[0.68,0.85,1.0], blueish:true },
+  0: { dust:[1.0,0.76,0.32], silver:[0.92,0.94,1.0], lamp:[1.0,0.93,0.74], accA:[1.0,0.78,0.36], accB:[1.0,0.78,0.36], mist:[0.96,0.85,0.66],
+       needleK:1.5, lampK:1.5, accK:1.1, ringA:[0.92,0.94,1.0], ringB:[1,1,1], garland:[0.92,0.94,1.0], blueish:false }
+};
+function genIceVar(f){
+  const pal = ICE_PALS[f], r = seededRandom(181224), N = POOL_N, H = TREE_H;
   const RN = Math.round(N*0.08), GN = Math.round(N*0.05), BN = N - RN - GN;      // 星轨 / 灯串星点 / 树体
-  const GOLD = [1.0,0.76,0.32], SILV = [0.92,0.94,1.0], WARM = [1.0,0.93,0.74];
-  const lowerN = Math.round(BN*0.24), upperN = Math.round(BN*0.143), baseN = BN - lowerN - upperN;
+    const lowerN = Math.round(BN*0.24), upperN = Math.round(BN*0.143), baseN = BN - lowerN - upperN;
   const branches = [];
   for (let tier=0; tier<13; tier++){
     const height = 0.018 + tier*0.071, n = Math.round(19 - tier*1.12);
@@ -647,23 +751,25 @@ function genIce(){
     const hh = clamp((y - TREE_BASE)/H, 0, 1), tipFade = 1 - 0.7*smooth(clamp((hh-0.82)/0.18,0,1));
     const lum = (lamp ? 0.65 + r()*0.39 : (0.19 + Math.pow(r(),1.48)*0.60)*(upperFill ? 0.88 : (onBranch||canopyFill ? 1 : 0.79))) * tipFade;
     let col, size;
-    if (mist){ size = 11 + size0*8.3; col = scl(mixc(GOLD, SILV, 0.5), 0.025 + 0.080*lum); }
-    else if (lamp){ size = size0; col = scl(WARM, lum*1.5); }
-    else if (festive){ size = 1.6 + size0*0.88; col = scl(GOLD, (0.52 + 0.43*seed)*1.1); }          // 浅金灯（原红灯已去掉）
-    else { size = size0*(upperFill ? 0.93 : 1); col = scl(mixc(GOLD, SILV, clamp(seed*0.7 + 0.15, 0, 1)), lum*1.5); }
-    put(0, i, x, y, z, col, size); FW[i] = 0;
+    if (mist){ size = 11 + size0*8.3; col = scl(pal.mist, 0.025 + 0.080*lum); }
+    else if (lamp){ size = size0; col = scl(pal.lamp, lum*pal.lampK); }
+    else if (festive){ size = 1.6 + size0*0.88; col = scl(lt < 0.933 ? pal.accA : pal.accB, (0.52 + 0.43*seed)*pal.accK); }   // 原版：红/金点缀灯；金银版：全是浅金
+    else { size = size0*(upperFill ? 0.93 : 1); col = scl(mixc(pal.dust, pal.silver, clamp(seed*(pal.blueish ? 0.63 : 0.7) + (pal.blueish ? 0.19 : 0.15), 0, 1)), lum*pal.needleK); }
+    put(f, i, x, y, z, col, size); FW[i] = 0;
   }
   for (let i=0;i<GN;i++){                                                    // 贴着树面的银白灯串星点
     const j = BN + i, a = r(), h = 0.01 + a*0.97, ang = a*TAU*5.85 + 1.1, rr = R_B*Math.pow(1-h,TAPER_B) + (0.185 - a*0.17)*SC_B;
-    put(0, j, Math.cos(ang)*rr, TREE_BASE + H*h + (r()-.5)*0.4, Math.sin(ang)*rr, scl(SILV, 0.18 + 0.3*r()), 0.9 + r()*1.2);
+    put(f, j, Math.cos(ang)*rr, TREE_BASE + H*h + (r()-.5)*0.4, Math.sin(ang)*rr, scl(pal.garland, 0.18 + 0.3*r()), 0.9 + r()*1.2);
   }
   const radii = [1.43,1.80,2.29,2.84].map(v => v*SC_B);                       // 脚下四圈细密的银白星轨（游离粒子：缓慢绕树环行）
   for (let i=0;i<RN;i++){
     const j = BN + GN + i, lv = i % 4, th = r()*TAU, sp = (r()+r()+r()-1.5)*(0.027 + 0.007*lv)*SC_B, rr = radii[lv] + sp*0.6;
-    put(0, j, Math.cos(th)*rr, TREE_BASE - 0.05 + (r()-.5)*0.07*SC_B, Math.sin(th)*rr, scl(mixc(SILV, [1,1,1], r()*0.5), 0.22 + 0.4*Math.pow(r(),3)), -(0.8 + r()*1.5));
+    put(f, j, Math.cos(th)*rr, TREE_BASE - 0.05 + (r()-.5)*0.07*SC_B, Math.sin(th)*rr, scl(mixc(pal.ringA, pal.ringB, r()*0.5 + (pal.blueish ? 0.32 : 0)), 0.22 + 0.4*Math.pow(r(),3)), -(0.8 + r()*1.5));
     FW[j] = (0.10 - lv*0.045) * (lv % 2 ? -1 : 1);
   }
 }
+
+const genIce = () => genIceVar(0), genIceOrig = () => genIceVar(5);
 
 /* =====================================================================
  *  形态 1：爱心（新增）—— 立体 3D 爱心，粉玫色 + 淡白光边，轮廓星光闪烁，外围有环绕星尘
@@ -830,11 +936,11 @@ function genSpiral(){
 const FORMS_VERT = /* glsl */`
   uniform float uP, uTime, uPx, uSizeB, uBright, uK, uBeat;
   uniform int uFrom, uTo;
-  uniform float uFlow[5];     // 每个形态整体绕 Y 轴的角速度（螺旋用它来“向上流动”）
-  uniform float uMode[5];     // 游离粒子（负大小）的行为：0 绕轴环行  1 向下飘落
-  attribute vec3 p1, p2, p3, p4, c0, c1, c2, c3, c4, aScat;
-  attribute vec4 aSz, aRnd;   // aRnd: x 延迟  y 相位  z 随机  w 环绕角速度
-  attribute float aZ4;
+  uniform float uFlow[6];     // 每个形态整体绕 Y 轴的角速度（螺旋用它来“向上流动”）
+  uniform float uMode[6];     // 游离粒子（负大小）的行为：0 绕轴环行  1 向下飘落
+  attribute vec4 q0, q1, q2, q3, q4, q5;      // 各形态目标坐标 xyz + 点大小 w
+  attribute vec3 c0, c1, c2, c3, c4, c5;
+  attribute vec4 aRnd;        // aRnd: x 延迟  y 相位  z 随机  w 环绕角速度
   varying vec3 vC;
   const float PI = 3.14159265, TAU = 6.28318531;
   vec3 pal(float x){          // 螺旋配色循环：暖金 → 粉金 → 银白 → 冰蓝
@@ -843,9 +949,8 @@ const FORMS_VERT = /* glsl */`
     float f = fract(x); f = f*f*(3.0-2.0*f);
     if (x < 1.0) return mix(a,b,f); if (x < 2.0) return mix(b,c,f); if (x < 3.0) return mix(c,d,f); return mix(d,a,f);
   }
-  vec3 selP(int f){ if (f==0) return position; if (f==1) return p1; if (f==2) return p2; if (f==3) return p3; return p4; }
-  vec3 selC(int f){ if (f==0) return c0; if (f==1) return c1; if (f==2) return c2; if (f==3) return c3; return c4; }
-  float selZ(int f){ if (f==0) return aSz.x; if (f==1) return aSz.y; if (f==2) return aSz.z; if (f==3) return aSz.w; return aZ4; }
+  vec4 selQ(int f){ if (f==0) return q0; if (f==1) return q1; if (f==2) return q2; if (f==3) return q3; if (f==4) return q4; return q5; }
+  vec3 selC(int f){ if (f==0) return c0; if (f==1) return c1; if (f==2) return c2; if (f==3) return c3; if (f==4) return c4; return c5; }
   vec3 colOf(int f){ vec3 c = selC(f); return f == 4 ? pal(c.x + uTime*0.16) * c.y : c; }
   vec3 place(vec3 p, int f, float sz){                       // 形态内的持续运动：整体流动 / 游离粒子环绕或飘落
     float ang = uFlow[f]*uTime;
@@ -857,8 +962,10 @@ const FORMS_VERT = /* glsl */`
     return p;
   }
   void main(){
-    float seed = aRnd.z, zA = selZ(uFrom), zB = selZ(uTo);
-    vec3 pa = place(selP(uFrom), uFrom, zA), pb = place(selP(uTo), uTo, zB);
+    float seed = aRnd.z;
+    vec4 qa = selQ(uFrom), qb = selQ(uTo);
+    float zA = qa.w, zB = qb.w;
+    vec3 pa = place(qa.xyz, uFrom, zA), pb = place(qb.xyz, uTo, zB);
     // ---- 形态切换：带随机延迟的平滑插值，途中绕 Y 螺旋 + 轻微外鼓 ----
     float kk = clamp((uK - aRnd.x) / 0.65, 0.0, 1.0); kk = kk*kk*(3.0 - 2.0*kk);
     vec3 p = mix(pa, pb, kk);
@@ -869,6 +976,10 @@ const FORMS_VERT = /* glsl */`
     p.xy *= 1.0 + 0.03*uBeat*isHeart;                         // 爱心：轻微心跳
     // ---- 握拳聚合 / 张掌炸开（与原来一致，由 uP 驱动） ----
     float q = clamp((uP - aRnd.x) / 0.65, 0.0, 1.0), e = q*q*(3.0 - 2.0*q), inv = 1.0 - e;
+    // 炸开形态（星空球壳）由每粒子的随机量在着色器里算出，省一个顶点属性（部分手机最多 16 个）
+    float h1 = fract(sin(aRnd.z*127.1 + 1.7)*43758.5453), h2 = fract(sin(aRnd.z*311.7 + 7.3)*24634.6345), h3 = fract(sin(aRnd.y*57.3 + 3.1)*91823.17);
+    float su = h1*2.0 - 1.0, sth = h2*TAU, sr = (3.0 + 6.5*h3)*pow(0.2 + 0.8*fract(h1*13.7 + h2*7.1), 0.3333), ss = sqrt(1.0 - su*su);
+    vec3 aScat = vec3(cos(sth)*ss*sr*1.15, su*sr*0.9, sin(sth)*ss*sr);
     p = mix(aScat, p, e);
     p += vec3(sin(uTime*0.6 + aRnd.y), cos(uTime*0.5 + aRnd.y*1.3), sin(uTime*0.7 + aRnd.y*0.7)) * 0.38 * inv;
     float a = inv*3.2, ca = cos(a), sa = sin(a); p.xz = vec2(p.x*ca - p.z*sa, p.x*sa + p.z*ca);
@@ -888,29 +999,25 @@ const FORMS_FRAG = /* glsl */`
   uniform sampler2D uMap; varying vec3 vC;
   void main(){ gl_FragColor = vec4(vC, texture2D(uMap, gl_PointCoord).a); }`;
 
-const GEN = [genIce, genHeart, genGift, genBouquet, genSpiral];
-const FORM_NAMES = ['冰晶树', '爱心', '圣诞树与礼盒', '纸艺花束', '螺旋树'];
-const forms = { from:0, to:0, k:1, geo:null, mat:null, pts:null, aScat:null, aRnd:null };
+const GEN = [genIce, genHeart, genGift, genBouquet, genSpiral, genIceOrig];
+const START_FORM = FORM_IDX[style];                                          // 首屏直接生成原版冰晶，其余形态第一次切换时才生成
+const forms = { from:START_FORM, to:START_FORM, k:1, geo:null, mat:null, pts:null, rn:null, attr:null };
 {
-  const N = POOL_N, scat = new Float32Array(N*3), rn = new Float32Array(N*4), aSz = new Float32Array(N*4);
-  for (let i=0;i<N;i++){                                                    // 炸开形态（星空球壳）+ 每粒子的随机量：所有形态共用
-    const u = rnd(-1,1), th = rnd(0,TAU), rr = rnd(3,9.5)*Math.cbrt(Math.random()*0.8 + 0.2), s = Math.sqrt(1-u*u);
-    scat[i*3] = Math.cos(th)*s*rr*1.15; scat[i*3+1] = u*rr*0.9; scat[i*3+2] = Math.sin(th)*s*rr;
+  const N = POOL_N, rn = new Float32Array(N*4);
+  for (let i=0;i<N;i++){                                                    // 每粒子的随机量：所有形态共用
     rn[i*4] = Math.random()*0.35; rn[i*4+1] = Math.random()*TAU; rn[i*4+2] = Math.random(); rn[i*4+3] = 0;
   }
-  genIce(); fBuilt[0] = true;
+  GEN[START_FORM](); fBuilt[START_FORM] = true;
   for (let i=0;i<N;i++) rn[i*4+3] = FW[i];
   const geo = forms.geo = new THREE.BufferGeometry();
   const mkA = (arr, n) => { const a = new THREE.BufferAttribute(arr, n); a.setUsage(THREE.DynamicDrawUsage); return a; };
-  forms.attr = { pos:[mkA(FP[0],3), mkA(FP[1],3), mkA(FP[2],3), mkA(FP[3],3), mkA(FP[4],3)], col:[mkA(FC[0],3), mkA(FC[1],3), mkA(FC[2],3), mkA(FC[3],3), mkA(FC[4],3)], sz:mkA(aSz,4), z4:mkA(FZ[4],1), rnd:mkA(rn,4) };
-  geo.setAttribute('position', forms.attr.pos[0]);
-  ['p1','p2','p3','p4'].forEach((n,i) => geo.setAttribute(n, forms.attr.pos[i+1]));
-  ['c0','c1','c2','c3','c4'].forEach((n,i) => geo.setAttribute(n, forms.attr.col[i]));
-  geo.setAttribute('aScat', new THREE.BufferAttribute(scat,3)); geo.setAttribute('aSz', forms.attr.sz); geo.setAttribute('aZ4', forms.attr.z4); geo.setAttribute('aRnd', forms.attr.rnd);
-  forms.sizes = aSz; forms.rn = rn;
-  for (let i=0;i<N;i++) aSz[i*4] = FZ[0][i];
-  forms.uni = { uP:{value:0}, uTime:{value:0}, uPx:uniB.uPx, uSizeB:uniB.uSizeB, uBright:uniB.uBright, uK:{value:1}, uBeat:{value:0}, uFrom:{value:0}, uTo:{value:0},
-    uFlow:{value:[0,0,0,0,-0.30]}, uMode:{value:[0,0,0,1,0]}, uMap:{value:glowTex} };
+  forms.attr = { q:FP.map(a => mkA(a,4)), c:FC.map(a => mkA(a,3)), rnd:mkA(rn,4) };
+  forms.attr.q.forEach((a,i) => geo.setAttribute('q'+i, a)); forms.attr.c.forEach((a,i) => geo.setAttribute('c'+i, a));
+  geo.setAttribute('aRnd', forms.attr.rnd);
+  geo.setDrawRange(0, N);                                                   // 没有 position 属性：用 drawRange 指定绘制数量
+  forms.rn = rn;
+  forms.uni = { uP:{value:0}, uTime:{value:0}, uPx:uniB.uPx, uSizeB:uniB.uSizeB, uBright:uniB.uBright, uK:{value:1}, uBeat:{value:0}, uFrom:{value:START_FORM}, uTo:{value:START_FORM},
+    uFlow:{value:[0,0,0,0,-0.30,0]}, uMode:{value:[0,0,0,1,0,0]}, uMap:{value:glowTex} };
   forms.mat = new THREE.ShaderMaterial({ vertexShader:FORMS_VERT, fragmentShader:FORMS_FRAG, uniforms:forms.uni, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending });
   forms.pts = new THREE.Points(geo, forms.mat); forms.pts.frustumCulled = false; treeGroup.add(forms.pts);
 }
@@ -918,13 +1025,12 @@ const forms = { from:0, to:0, k:1, geo:null, mat:null, pts:null, aScat:null, aRn
 function ensureForm(f){
   if (fBuilt[f]) return;
   GEN[f](); fBuilt[f] = true;
-  const N = POOL_N, sz = forms.sizes, rn = forms.rn;
-  if (f < 4) for (let i=0;i<N;i++) sz[i*4+f] = FZ[f][i];
+  const N = POOL_N, rn = forms.rn;
   for (let i=0;i<N;i++) rn[i*4+3] = FW[i] || rn[i*4+3];                    // 环绕角速度：各形态共用同一个数组，后生成的只覆盖有游离粒子的位置
-  forms.attr.pos[f].needsUpdate = true; forms.attr.col[f].needsUpdate = true; forms.attr.sz.needsUpdate = true; forms.attr.z4.needsUpdate = true; forms.attr.rnd.needsUpdate = true;
+  forms.attr.q[f].needsUpdate = true; forms.attr.c[f].needsUpdate = true; forms.attr.rnd.needsUpdate = true;
 }
 
-function surfaceR(h){ return (1-h)*TREE_R; }          // 旧版装饰球摆放用（装饰球已关闭，仅保持兼容）
+function surfaceR(h){ return style === 'B' ? R_B*Math.pow(Math.max(0,1-h), TAPER_B) : (1-h)*TREE_R; }          // 旧版装饰球摆放用（装饰球已关闭，仅保持兼容）
 
 /* ============ 4.5b 深空背景 + 树顶星光特效（对所有树形生效；只改视觉，不碰交互） ============
  * 背景纯黑；细碎微弱的白色星尘缓慢漂浮、各自闪烁；少量流星不定期划过，带淡白色短拖尾。
@@ -1030,20 +1136,25 @@ function placeOrnaments(){
   lastP = -1;                                                   // 强制装饰球重算一次
 }
 /* ---- 树形切换：5 种形态共用同一粒子池，只改 uFrom/uTo/uK，由着色器平滑插值 ---- */
-const BLOOM_F = [[0.70,0.42,0.60],[0.80,0.36,0.50],[0.72,0.40,0.50],[0.50,0.58,0.50],[0.85,0.33,0.55]];   // 各形态的 Bloom：[强度, 阈值, 半径]
-const STAR_W = [1,0,1,0,1], STAR_Y = [TREE_BASE+TREE_H+0.55, 0, GIFT_TIERS[3][1]+0.6, 0, TREE_BASE+TREE_H+0.55];   // 树顶星星：爱心/花束没有
+const BLOOM_F = [[0.70,0.42,0.60],[0.80,0.36,0.50],[0.72,0.40,0.50],[0.50,0.58,0.50],[0.85,0.33,0.55],[0.85,0.35,0.50]];   // 第 6 项 = 原版冰晶（沿用最初的 Bloom 参数）   // 各形态的 Bloom：[强度, 阈值, 半径]
+const STAR_W = [1,0,1,0,1,1], STAR_Y = [TREE_BASE+TREE_H+0.55, 0, GIFT_TIERS[3][1]+0.6, 0, TREE_BASE+TREE_H+0.55, TREE_BASE+TREE_H+0.55];   // 树顶星星：爱心/花束没有
 let starW = 1;
 function applyStyle(s){
   style = s;
-  ornMesh.visible = false;                                                  // 红金小球已关闭：避免出现红色光斑
+  const legacy = s === 'A';
+  placeOrnaments();                                                 // 原版星光树：独立粒子系统 + 红金发光小球
+  treePoints.visible = legacy; forms.pts.visible = !legacy;
+  ornMesh.visible = SHOW_GLOW_BALLS && (legacy || s === 'B');               // 原版星光/冰晶保留红金小球，新增形态不挂
   $('merry').classList.toggle('on', s === 'S');                             // 螺旋树：左上角手写体祝福语
-  starHalo.material.color.set(0xffe2a0);
+  starBlue = s === 'B';
+  starHalo.material.color.set(starBlue ? 0x9fd0ff : 0xffe2a0);
   applyStarTint();
   const btn = $('styleBtn'); if (btn) btn.textContent = '树形：' + STYLE_NAMES[s];
 }
 function setStyle(s, immediate){
   if (!(s in FORM_IDX) || s === style || forms.k < 1) return;               // 上一次切换还在进行时忽略连点
   const to = FORM_IDX[s];
+  if (s === 'A' || style === 'A') immediate = true;                        // 星光树是独立系统：直接切换，不做粒子池变形
   if (!fBuilt[to]) toast('正在重组粒子…', 1200);
   ensureForm(to);
   applyStyle(s);
@@ -1058,7 +1169,7 @@ function stepForms(dt, t){
   starW = STAR_W[f]*(1-sk) + STAR_W[g]*sk;                                 // 树顶星星随形态淡入淡出，并跟随树尖高度
   star.visible = starW > 0.02;
   star.position.y = (STAR_W[f] ? STAR_Y[f] : STAR_Y[g])*(1-sk) + (STAR_W[g] ? STAR_Y[g] : STAR_Y[f])*sk;
-  const bf = BLOOM_F[f], bg = BLOOM_F[g];                                  // Bloom 随形态平滑过渡
+  const bf = BLOOM_F[style==='A' ? 5 : f], bg = BLOOM_F[style==='A' ? 5 : g];   // 原版星光树沿用最初的 Bloom 参数                                  // Bloom 随形态平滑过渡
   bloom.strength = bf[0] + (bg[0]-bf[0])*sk; bloom.threshold = bf[1] + (bg[1]-bf[1])*sk; bloom.radius = bf[2] + (bg[2]-bf[2])*sk;
 }
 /* 照片在各形态上的“家”（树本地坐标）：树/礼盒/螺旋 = 环绕树身公转；爱心 = 悬浮在前侧曲面；花束 = 环绕花球 */
@@ -1070,7 +1181,7 @@ function anchorOf(f, slot, t){
   }
   if (f === 3){ const pol = 0.55 + u*1.45, R = 4.9; return [R*Math.sin(pol)*Math.cos(a), 1.0 + R*Math.cos(pol)*0.95, R*Math.sin(pol)*Math.sin(a)*0.9]; }
   const tt = 0.14 + 0.62*u; let yy, rr;
-  if (f === 0){ yy = TREE_BASE + tt*TREE_H; rr = R_B*Math.pow(1-tt, TAPER_B) + 1.1; }
+  if (f === 0 || f === 5){ yy = TREE_BASE + tt*TREE_H; rr = R_B*Math.pow(1-tt, TAPER_B) + 1.1; }
   else if (f === 2){ yy = -2.4 + tt*6.8; rr = giftTreeR(yy) + 1.1; }
   else { yy = TREE_BASE + tt*TREE_H; rr = TREE_R*0.98*(1-tt) + 1.1; }
   return [Math.cos(a)*rr, yy + Math.sin(t*0.7 + slot)*0.12, Math.sin(a)*rr];
@@ -1354,6 +1465,7 @@ function frame(){
   treeGroup.rotation.z = Math.sin(t*39)*0.035*S.shake;
 
   // 粒子：只更新 uniform；装饰球仅在进度变化时重算
+  pMat.uniforms.uP.value = S.p; pMat.uniforms.uTime.value = t;        // 原版星光树的 GPU 粒子
   stepForms(dt, t);                                                  // 5 种形态共用的粒子池：推进切换进度并更新 uniform
   if (S.p !== lastP || S.p < 1){ updateOrnaments(S.p); lastP = S.p; }
 
@@ -1395,7 +1507,7 @@ function applySize(){
   renderer.setPixelRatio(pixelRatio); renderer.setSize(w, h, false);
   composer.setPixelRatio(pixelRatio); composer.setSize(w, h);
   bloom.resolution.set(w/2, h/2);
-  uniB.uPx.value = h*pixelRatio*0.5;
+  uniB.uPx.value = pMat.uniforms.uPx.value = h*pixelRatio*0.5;
   camera.aspect = w/h;
   const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov/2));
   const z = Math.max(15, 6.2/(tan*camera.aspect), 6.8/tan);      // 竖屏自动拉远：保证最宽的冰晶树形也放得下（6.2=所需半宽，想让树更大就调小）
@@ -1403,7 +1515,7 @@ function applySize(){
 }
 addEventListener('resize', applySize);
 addEventListener('orientationchange', ()=>setTimeout(applySize, 200));
-applySize(); frame();
+applySize(); applyStyle(style); frame();
 
 /* ============ 7. UI ============ */
 function setStatus(s){ $('statusText').textContent = '系统状态：' + s; }
@@ -1731,7 +1843,7 @@ async function loadShared(){
       addPhoto(compressToCanvas(im, im.naturalWidth, im.naturalHeight),
         { filter: FILTERS[it.f] ? it.f : 'none', note: String(it.n || '').slice(0, NOTE_MAX) });
     });
-    { const k = ({C:'S', D:'F'})[data.s] || data.s; if (STYLE_NAMES[k]) setStyle(k, true); }                       // 树形与送礼人一致
+    { const k = ({C:'S', D:'F'})[data.s] || data.s; if (STYLE_NAMES[k]) setStyle(k, true); }   // 树形与送礼人一致（旧链接：C/D = 现在的螺旋/花束；B 仍是原版冰晶）
     setStarName(String(data.to || ''));
     setupRecipientIntro();
     return photos.length > 0;
