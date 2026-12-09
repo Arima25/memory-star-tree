@@ -19,6 +19,10 @@
 @font-face{font-family:'Cinzel';font-style:normal;font-weight:400 700;font-display:swap;
   src:url('assets/fonts/cinzel-latin-ext.woff2') format('woff2');
   unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF;}
+#roseStyle{position:fixed;left:50%;bottom:74px;transform:translateX(-50%);display:flex;gap:10px;z-index:6;opacity:0;pointer-events:none;transition:opacity .5s}
+#roseStyle.show{opacity:1;pointer-events:auto}
+#roseStyle button{width:22px;height:22px;border-radius:50%;border:2px solid rgba(255,255,255,.25);cursor:pointer;padding:0}
+#roseStyle button.on{border-color:#fff;box-shadow:0 0 10px rgba(255,255,255,.6)}
 </style>
 
 <style>
@@ -492,29 +496,54 @@ function heartHome(slot){                                // 照片在爱心上�
  * 想改玫瑰花瓣层数 / 大小：改 ROSE_NP 与 roseSample；想改粉色树的螺旋圈数 / 爱心大小：改 pinkSample。 */
 const aRose  = new Float32Array(PARTICLES*3), aRoseC = new Float32Array(PARTICLES*3);
 const aPink  = new Float32Array(PARTICLES*3), aPinkC = new Float32Array(PARTICLES*3);
-const ROSE_NP = 38;                                       // 【新增】玫瑰花瓣数（黄金角排布，由内向外一层层张开）
-const ROSE_TOP = { x:0, y:0, z:0 };
-function roseSample(i){                                   // 【新增】第 i 个粒子 = 玫瑰上的一个点：84% 花瓣 / 9% 花茎 / 7% 叶子
-  const k = Math.random(); let x, y, z, c;
-  if (k < 0.84){
-    const idx = Math.min(ROSE_NP-1, Math.floor(Math.pow(Math.random(), 0.7)*ROSE_NP)), s = idx/(ROSE_NP-1);   // s：0 花心 → 1 最外层
-    const phi = idx*2.39996, R = 0.9 + 1.8*Math.pow(s, 0.8);                                                    // 每层花瓣是一块球面“碗片”：内层半径小（花苞），外层半径大
-    const v = Math.random()*2-1, w = Math.random();
-    const th = Math.max(0.06, (0.25 + 1.45*s) + (w-0.5)*(0.95 - 0.25*s) + v*v*0.18*s);                                          // 极角（从花顶往下量）：内层靠近花顶，外层垂到花的下半
-    const a = phi + v*(1.0 - 0.3*s) + th*0.6;                                                                    // 方位角：带一点螺旋，像层层包裹的花瓣
-    const rr = R*(1 + 0.12*s*Math.pow(Math.max(0, th-1.5), 1))*Math.sin(th); y = 0.8 + R*0.92*Math.cos(th);     // 外层花瓣下缘微微外翻
-    x = Math.cos(a)*rr; z = Math.sin(a)*rr;
-    const m = clamp(s*0.6 + w*0.2 + (Math.random()-0.5)*0.2, 0, 1);                                            // 花心深红 → 边缘玫粉
-    c = [1.0, 0.05 + 0.4*m, 0.12 + 0.42*m].map(q => q * (0.9 + 0.3*Math.random()));
-  } else if (k < 0.93){                                   // 花茎：略带弧度的细绿线
-    const t = Math.random(); y = -0.9 - t*5.7; x = 0.25*Math.sin(t*2.2) + (Math.random()-0.5)*0.12; z = (Math.random()-0.5)*0.12;
-    c = [0.12, 0.85, 0.28];
-  } else {                                                // 叶子：左右各一片
-    const side = Math.random() < 0.5 ? -1 : 1, l = Math.random(), w = Math.random()*2-1, y0 = side < 0 ? -3.2 : -4.3;
-    x = side*(0.2 + l*1.9); y = y0 + 0.75*l*(1-0.5*l); z = w*0.5*Math.sin(l*Math.PI);
-    c = [0.1, 0.75 + 0.2*Math.random(), 0.25];
+/* 【新增·重做】粒子玫瑰 = 一捧圆球形的玫瑰花束（参考“A bouquet written in code”）：
+ * 约 30 朵玫瑰排在球面上，每朵是一条向外盘旋的粒子螺旋（花心深、外圈浅），花瓣边缘带一圈翘起的亮色“尖”；
+ * 花球外缘露出绿叶，下方是一圈白色细点的包装纱和一个丝带蝴蝶结。颜色由 aRoseC 的“角色”决定，着色器按所选配色上色（可切换 红 / 粉 / 金 / 蓝）。
+ * 想改玫瑰朵数 / 花球大小：改 ROSE_BALL_R 与 roses 的生成；想改配色：改 ROSE_STYLES。 */
+const ROSE_BALL_R = 2.9, ROSE_BALL_Y = 1.3;
+const ROSE_STYLES = [                                     // 【新增】玫瑰配色：深色 / 浅色（花瓣由深到浅）/ 花瓣尖的亮色（线性空间，>1 会触发辉光）
+  { name:'红', swatch:'#d6213f', dark:[0.6,0.03,0.09], light:[1.2,0.14,0.34], tip:[1.5,0.55,0.8] },
+  { name:'粉', swatch:'#ec8fb0', dark:[0.75,0.18,0.38], light:[1.3,0.5,0.7], tip:[1.6,1.0,1.2] },
+  { name:'金', swatch:'#f0c06a', dark:[0.7,0.38,0.05], light:[1.4,0.85,0.2], tip:[1.7,1.4,0.8] },
+  { name:'蓝', swatch:'#4f86f0', dark:[0.07,0.14,0.6], light:[0.3,0.5,1.2], tip:[0.9,1.2,1.7] }
+];
+const roses = [];
+{ const NC = 46, ga = Math.PI*(3 - Math.sqrt(5));        // 斐波那契球面均匀取点，只保留花球上 3/4 的位置
+  for (let k=0;k<NC;k++){
+    const ny = 1 - 2*(k+0.5)/NC; if (ny < -0.55) continue;
+    const rr = Math.sqrt(1-ny*ny), a = k*ga, n = [Math.cos(a)*rr, ny, Math.sin(a)*rr];
+    let u = [n[2], 0, -n[0]]; const ul = Math.hypot(u[0],u[1],u[2]) || 1; u = u.map(q=>q/ul);
+    const v = [n[1]*u[2]-n[2]*u[1], n[2]*u[0]-n[0]*u[2], n[0]*u[1]-n[1]*u[0]];
+    roses.push({ c:[n[0]*ROSE_BALL_R, ROSE_BALL_Y + n[1]*ROSE_BALL_R*0.95, n[2]*ROSE_BALL_R], n, u, v, r: 0.62 + 0.22*Math.random(), rot: Math.random()*6.28 });
+  } }
+function roseSample(i){                                   // 第 i 个粒子：80% 玫瑰 / 8% 绿叶 / 8% 包装纱 / 4% 丝带
+  const k = Math.random(); let P, c;                      // c = [亮度(深→浅)、角色(0花瓣 1花瓣尖 2绿叶 3包装纱 4丝带)、随机]
+  if (k < 0.80){
+    const R = roses[Math.floor(Math.random()*roses.length)], tip = Math.random() < 0.18;
+    const t = tip ? 0.72 + 0.28*Math.random() : Math.pow(Math.random(), 0.8);
+    const rho = R.r*(0.08 + 0.92*Math.pow(t, 0.75))*(1 + 0.1*Math.sin((t*3.4*6.2832 + R.rot)*5)), phi = t*6.2832*3.4 + R.rot + (Math.random()-0.5)*0.35;
+    let h = R.r*0.5*(1 - Math.pow(rho/R.r, 2))*0.7;       // 花心略微隆起，像层层包裹的花苞
+    let ex = 0; if (tip){ ex = 0.1 + 0.12*Math.random(); h += 0.1 + 0.2*Math.random(); }   // 花瓣尖：向外 / 向上翘起的亮点
+    const cx = Math.cos(phi)*(rho + ex), sy = Math.sin(phi)*(rho + ex);
+    P = [R.c[0] + R.n[0]*h + R.u[0]*cx + R.v[0]*sy, R.c[1] + R.n[1]*h + R.u[1]*cx + R.v[1]*sy, R.c[2] + R.n[2]*h + R.u[2]*cx + R.v[2]*sy];
+    c = [clamp(0.1 + 0.75*t + (Math.random()-0.5)*0.25, 0, 1), tip ? 1 : 0, Math.random()];
+  } else if (k < 0.88){                                   // 绿叶：花球外缘一簇一簇的羽状叶
+    const a = Math.random()*6.2832, ny = rnd(-0.5, 0.75), rr = Math.sqrt(1-ny*ny), l = Math.random(), sp = (Math.random()-0.5);
+    const rad = ROSE_BALL_R + 0.1 + l*0.9;
+    P = [Math.cos(a+sp*0.5*l)*rr*rad, ROSE_BALL_Y + ny*rad*0.95 + Math.abs(sp)*0.2, Math.sin(a+sp*0.5*l)*rr*rad];
+    c = [Math.random(), 2, Math.random()];
+  } else if (k < 0.96){                                   // 包装纱：上半是收拢的锥，下半向外散开成扇形，都是细小白点
+    const t = Math.random(), a = Math.random()*6.2832;
+    if (t < 0.45){ const q = t/0.45, y = ROSE_BALL_Y - 2.0 - q*2.1, r = (2.2*(1-q) + 0.2*q)*Math.sqrt(Math.random()); P = [Math.cos(a)*r, y, Math.sin(a)*r]; }
+    else { const q = (t-0.45)/0.55, y = -2.8 - q*2.6, r = (0.2 + 2.0*q)*(0.5+0.5*Math.random()); P = [Math.cos(a)*r, y, Math.sin(a)*r]; }
+    c = [Math.random(), 3, Math.random()];
+  } else {                                                // 丝带：两个蝴蝶结圈 + 两条垂带
+    const t = Math.random(), side = Math.random()<0.5 ? -1 : 1;
+    if (Math.random() < 0.6){ const a = t*6.2832; P = [side*(0.45 + Math.cos(a)*0.4), -2.7 + Math.sin(a)*0.28, 0.35 + Math.sin(a*2)*0.08]; }
+    else { P = [side*(0.1 + t*0.55), -2.8 - t*1.6, 0.3 + t*0.2]; }
+    c = [Math.random(), 4, Math.random()];
   }
-  aRose[i*3] = x; aRose[i*3+1] = y; aRose[i*3+2] = z; aRoseC[i*3] = c[0]; aRoseC[i*3+1] = c[1]; aRoseC[i*3+2] = c[2];
+  aRose[i*3] = P[0]; aRose[i*3+1] = P[1]; aRose[i*3+2] = P[2]; aRoseC[i*3] = c[0]; aRoseC[i*3+1] = c[1]; aRoseC[i*3+2] = c[2];
 }
 const PINK_Y0 = -5, PINK_YT = 2.4, PINK_HEART_Y = 4.5, PINK_HEART_K = 0.42;   // 【新增】粉色树：树底 / 树尖高度，顶部爱心中心高度与缩放
 function pinkSample(i){                                   // 【新增】第 i 个粒子 = 粉色树 or 树顶爱心上的一个点：87% 树身 / 13% 爱心
@@ -607,7 +636,15 @@ const VERT = /* glsl */`
   uniform float uRose;     // 【新增】玫瑰形态进度 0..1（JS 里已缓动，1.5 秒）
   uniform float uPink;     // 【新增】粉色螺旋爱心树形态进度 0..1
   attribute vec3 aRose;    // 【新增】玫瑰目标坐标
-  attribute vec3 aRoseC;   // 【新增】玫瑰目标颜色
+  attribute vec3 aRoseC;   // 【新增】玫瑰粒子的“角色”：x=深浅 y=角色(0花瓣 1花瓣尖 2绿叶 3包装纱 4丝带)
+  uniform vec3 uRoseDark, uRoseLight, uRoseTip;   // 【新增】玫瑰当前配色
+  vec3 roseCol(vec3 a){
+    if (a.y < 0.5) return mix(uRoseDark, uRoseLight, a.x);
+    if (a.y < 1.5) return uRoseTip * (0.8 + 0.4*a.z);
+    if (a.y < 2.5) return mix(vec3(0.04,0.38,0.12), vec3(0.18,0.85,0.32), a.x);
+    if (a.y < 3.5) return vec3(0.75,0.85,1.0) * (0.35 + 0.5*a.x);
+    return uRoseLight * 1.15;
+  }
   attribute vec3 aPink;    // 【新增】粉色爱心树目标坐标
   attribute vec3 aPinkC;   // 【新增】粉色爱心树目标颜色
   varying vec3 vCol;
@@ -657,7 +694,7 @@ const VERT = /* glsl */`
     vec3 heartCol = mix(vec3(1.0, 0.22, 0.52), vec3(1.0, 0.62, 0.78), aRnd.z * 0.8);
     float boxK = aBox > 0.5 ? nt : 0.0;                            // 礼物盒粒子在树形态下更大更亮，才看得清盒子的轮廓
     vec3 baseCol = mix(treeCol, heartCol, sh) * (0.65 + 0.35*aRnd.w) * (1.0 + 0.7*boxK);
-    vCol = mix(mix(baseCol, aRoseC * (0.8 + 0.4*aRnd.w), shR), aPinkC * (0.8 + 0.4*aRnd.w), shP);   // 【新增】颜色也随形态渐变
+    vCol = mix(mix(baseCol, roseCol(aRoseC) * (0.8 + 0.4*aRnd.w), shR), aPinkC * (0.8 + 0.4*aRnd.w), shP);   // 【新增】颜色也随形态渐变
 
     // 闪烁
     float tw = 0.6 + 0.4*sin(uTime*(1.5+aRnd.w*3.0) + ph*5.0);
@@ -665,7 +702,7 @@ const VERT = /* glsl */`
     gl_Position = projectionMatrix * mv;
     // 树尖粒子在加色混合下会叠成一根发光柱：越靠近树尖，点越小、越淡
     float tip = smoothstep(0.78, 1.0, hMix) * nt;               // 变成爱心 / 玫瑰 / 粉色树后不再需要“树尖变淡”
-    gl_PointSize = uSize * (0.6 + 0.8*aRnd.w) * (1.0 - 0.45*tip) * (1.0 + 0.6*boxK) * uPx / -mv.z;
+    gl_PointSize = uSize * (0.6 + 0.8*aRnd.w) * (1.0 - 0.45*tip) * (1.0 + 0.6*boxK) * (1.0 + 0.7*shR) * uPx / -mv.z;   // 【新增】玫瑰花球的点更大更实
     // 与场景雾效一致的深度淡出
     vA = tw * (1.0 - smoothstep(14.0, 40.0, -mv.z)) * (1.0 - 0.8*tip);
   }`;
@@ -694,7 +731,7 @@ pGeo.setAttribute('aPinkC',   new THREE.BufferAttribute(aPinkC, 3));
 const pMat = new THREE.ShaderMaterial({
   vertexShader: VERT, fragmentShader: FRAG,
   uniforms: {
-    uP:{value:0}, uTime:{value:0}, uSize:{value:0.24*densityK}, uPx:{value:400}, uShape:{value:0}, uRose:{value:0}, uPink:{value:0},
+    uP:{value:0}, uTime:{value:0}, uSize:{value:0.24*densityK}, uPx:{value:400}, uShape:{value:0}, uRose:{value:0}, uPink:{value:0}, uRoseDark:{value:new THREE.Vector3()}, uRoseLight:{value:new THREE.Vector3()}, uRoseTip:{value:new THREE.Vector3()},
     uGold:{value:new THREE.Vector3(...COL_GOLD)}, uBlue:{value:new THREE.Vector3(...COL_BLUE)},
     uMap:{value:glowTex}, uOpacity:{value: clamp(densityK*0.9, 0.2, 0.8)}
   },
@@ -1648,8 +1685,18 @@ const AXIS_Y = new THREE.Vector3(0,1,0);
 const clock = new THREE.Clock();
 let lastP = -1, lastShape = -1, lastRP = -1, lastCaption = null, shapeBtnState = -1;
 
+let roseStyle = 0;
+function setRoseStyle(i){                                  // 【新增】切换玫瑰配色（红 / 粉 / 金 / 蓝）
+  roseStyle = i; const st = ROSE_STYLES[i], u = pMat.uniforms;
+  u.uRoseDark.value.set(...st.dark); u.uRoseLight.value.set(...st.light); u.uRoseTip.value.set(...st.tip);
+  document.querySelectorAll('#roseStyle button').forEach((b, k) => b.classList.toggle('on', k === i));
+}
+{ const box = document.createElement('div'); box.id = 'roseStyle';
+  ROSE_STYLES.forEach((st, k) => { const b = document.createElement('button'); b.title = st.name; b.style.background = st.swatch; b.onclick = () => { setRoseStyle(k); carouselUserTouched(); }; box.appendChild(b); });
+  document.body.appendChild(box); }
+setRoseStyle(0);
 /* 【新增】照片在玫瑰 / 粉色树上的“家”：按张数 n 均匀分布（第 i 张 / 共 n 张） */
-function roseHome(i, n){ const a = (i + 0.5)/Math.max(1,n)*Math.PI*2, k = i % 2; return [Math.cos(a)*(3.9 + 0.3*k), 0.3 + (k ? -0.9 : 0.9), Math.sin(a)*(3.9 + 0.3*k)]; }
+function roseHome(i, n){ const a = (i + 0.5)/Math.max(1,n)*Math.PI*2, k = i % 2; return [Math.cos(a)*(4.5 + 0.3*k), 1.3 + (k ? -1.0 : 1.0), Math.sin(a)*(4.5 + 0.3*k)]; }
 function pinkHome(i, n){ const t = 0.12 + 0.66*(i + 0.5)/Math.max(1,n), a = t*Math.PI*2*5 + 0.5, r = (1-t)*3.6 + 0.55; return [Math.cos(a)*r, PINK_Y0 + t*(PINK_YT-PINK_Y0), Math.sin(a)*r]; }
 function formLabel(){                                         // 当前形态的中文名（按钮文字用）
   if (style === 'F') return '花束';
@@ -1724,6 +1771,7 @@ function frame(){
   stepTo('shape', 'shapeTarget'); stepTo('rose', 'roseTarget'); stepTo('pink', 'pinkTarget');
   S.shapeE = smooth(clamp(S.shape,0,1)); S.roseE = smooth(clamp(S.rose,0,1)); S.pinkE = smooth(clamp(S.pink,0,1));
   pMat.uniforms.uShape.value = S.shapeE; pMat.uniforms.uRose.value = S.roseE; pMat.uniforms.uPink.value = S.pinkE;
+  { const rs = $('roseStyle'); if (rs) rs.classList.toggle('show', S.roseTarget === 1 && style === 'A'); }   // 【新增】只有玫瑰形态时才显示配色圆点
   const rp = Math.max(S.roseE, S.pinkE);                                  // 玫瑰 / 粉色树成分：用来隐藏树顶星星和装饰球
   { const lbl = '形态：' + formLabel();                                    // 形态按钮：圣诞树 → 爱心 → 花束 → 粒子玫瑰 → 粉色爱心树
     if (shapeBtnState !== lbl){ shapeBtnState = lbl; $('shapeBtn').textContent = lbl; } }
@@ -2074,7 +2122,7 @@ async function createGift(){
       toast('正在上传梦幻圣诞音乐…', 60000);
       await sbUpload(`${gid}/dreammusic`, DreamMusic.file, DreamMusic.file.type || 'application/octet-stream');
     }
-    const data = { v:2, s:style, h: style === 'A' ? (S.pinkTarget ? 3 : S.roseTarget ? 2 : S.shapeTarget) : 0, to, from, letter, unlock, p:items, music:!!Music.file, dm:!!DreamMusic.file };   // dm：有梦幻圣诞专属音乐（p[i].d：该照片是否出现在梦幻圣诞里）   // h：作者最后停在的形态（0 树 / 1 爱心 / 2 玫瑰 / 3 粉色爱心树）
+    const data = { v:2, s:style, h: style === 'A' ? (S.pinkTarget ? 3 : S.roseTarget ? 2 : S.shapeTarget) : 0, to, from, letter, unlock, rs: roseStyle, p:items, music:!!Music.file, dm:!!DreamMusic.file };   // dm：有梦幻圣诞专属音乐（p[i].d：该照片是否出现在梦幻圣诞里）   // h：作者最后停在的形态（0 树 / 1 爱心 / 2 玫瑰 / 3 粉色爱心树）
     const r = await fetch(`${SB_URL}/rest/v1/gifts`, { method:'POST', headers: sbHeaders({'Content-Type':'application/json', Prefer:'return=minimal'}),
       body: JSON.stringify({ id: gid, owner_hash: await sha256hex(okey), data }) });
     if (!r.ok) throw new Error('gift ' + r.status);
@@ -2205,7 +2253,7 @@ async function loadShared(){
     });
     if (['B', 'L', 'S', 'F'].includes(data.s)) setStyle(data.s);   // 树形 / 形态与送礼人一致
     else if (data.h === 1){ S.shapeTarget = 1; S.shape = 1; S.shapeE = 1; }
-    else if (data.h === 2){ S.roseTarget = 1; S.rose = 1; S.roseE = 1; }       // 【新增】玫瑰
+    else if (data.h === 2){ if (typeof data.rs === 'number' && ROSE_STYLES[data.rs]) setRoseStyle(data.rs); S.roseTarget = 1; S.rose = 1; S.roseE = 1; }       // 【新增】玫瑰
     else if (data.h === 3){ S.pinkTarget = 1; S.pink = 1; S.pinkE = 1; }       // 【新增】粉色爱心树   // 送礼人把礼物停在爱心上：收礼人也看到爱心
     setStarName(String(data.to || ''));
     if (data.music === true) Music.useFileUrl(sbMusicUrl(R.id), false);
