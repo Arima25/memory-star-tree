@@ -23,6 +23,32 @@
 #roseStyle.show{opacity:1;pointer-events:auto}
 #roseStyle button{width:22px;height:22px;border-radius:50%;border:2px solid rgba(255,255,255,.25);cursor:pointer;padding:0}
 #roseStyle button.on{border-color:#fff;box-shadow:0 0 10px rgba(255,255,255,.6)}
+
+  /* 【新增】礼物盒：作者编辑器 + 拆礼物播放器 */
+  body.recipient #boxBtn{display:none}
+  #boxEditor{z-index:11} #boxPlayer{z-index:12;background:rgba(0,0,0,.94);padding:0}
+  .bxtabs{display:flex;gap:6px;flex-wrap:wrap}
+  .bxtabs .btn{padding:6px 10px;font-size:12px}
+  .bxtabs .btn.filled::after{content:' ●';color:#ffd700}
+  #bxLayers{overflow:auto;display:flex;flex-direction:column;gap:10px;min-height:80px;text-align:left;touch-action:pan-y}
+  .bxl{border:1px solid var(--gold-dim);padding:10px;display:flex;flex-direction:column;gap:8px;background:rgba(255,255,255,.02)}
+  .bxl .hd{display:flex;align-items:center;gap:6px;font-size:12px;letter-spacing:.12em}
+  .bxl .hd span{flex:1}
+  .bxl .hd button{padding:2px 8px;font-size:12px;background:none;border:1px solid var(--gold-soft);color:var(--gold);cursor:pointer}
+  .bxl textarea{width:100%;min-height:70px;background:#0a0a0a;color:var(--gold);border:1px solid var(--gold-dim);padding:8px;font:inherit;box-sizing:border-box}
+  .bxl .fn{font-size:12px;opacity:.8;word-break:break-all}
+  .bxadd{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px}
+  .bxadd select{background:#0a0a0a;color:var(--gold);border:1px solid var(--gold-soft);padding:6px;font:inherit}
+  #bxStage{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:16px;padding:24px;box-sizing:border-box}
+  #bxStage video,#bxStage img{max-width:100vw;max-height:100vh;max-height:100dvh;object-fit:contain}
+  #bxStage video.full{width:100vw;height:100vh;height:100dvh}
+  #bxStage .bxcard{max-width:min(560px,90vw);max-height:76vh;overflow:auto;white-space:pre-wrap;text-align:left;line-height:2;letter-spacing:.12em;font-size:17px;
+    padding:28px 26px;border:1px solid var(--gold-soft);background:linear-gradient(160deg,rgba(60,10,16,.9),rgba(14,8,2,.95));color:#fff3c0;box-shadow:0 0 40px rgba(255,215,0,.18)}
+  #bxStage .bxnote{font-size:60px;animation:fadeP 2s infinite}
+  #bxBar{position:absolute;left:0;right:0;bottom:calc(22px + env(safe-area-inset-bottom));display:flex;justify-content:center;gap:12px;z-index:2}
+  #bxClose{position:absolute;right:16px;top:calc(14px + env(safe-area-inset-top));z-index:3;padding:6px 12px}
+  #bxStage.pop{animation:bxpop .7s cubic-bezier(.2,1.3,.4,1)}
+  @keyframes bxpop{from{opacity:0;transform:scale(.6)}to{opacity:1;transform:scale(1)}}
 </style>
 
 <style>
@@ -203,6 +229,7 @@
   <button id="musicUp" class="btn">换音乐</button>
   <button id="styleBtn" class="btn">树形：星光</button>
   <button id="shapeBtn" class="btn">形态：圣诞树</button>
+  <button id="boxBtn" class="btn">礼物盒</button>
   <button id="dreamBtn" class="btn">梦幻圣诞</button>
   <button id="share" class="btn">分享</button>
   <button id="inboxBtn" class="btn">回信</button>
@@ -216,6 +243,21 @@
 <div id="bigtip">回忆已藏好</div>
 <div id="merry">Merry Christmas</div>
 <div id="caption"></div>
+
+<!-- 【新增】礼物盒：作者给树下的礼物盒放礼物（每个盒子可以有多层：先放视频 / 图片 / 声音 / 文字，最后一层才是“真正的礼物”） -->
+<div id="boxEditor" class="overlay hide">
+  <div class="panel">
+    <h2>礼物盒</h2>
+    <p class="mgrhint">树下有 6 个礼物盒。给盒子放礼物：可以是一张写好的卡片，也可以是图片 / GIF / 视频 / 音乐。一个盒子可以放多层——收礼人点开盒子后按顺序一层层拆：视频和音乐播完（或点“继续”）才进入下一层，最后一层就是真正的礼物。点盒子可以预览。</p>
+    <div class="bxtabs" id="bxTabs"></div>
+    <div id="bxLayers"></div>
+    <div class="bxadd"><span>添加一层：</span>
+      <select id="bxType"><option value="text">文字卡片</option><option value="image">图片</option><option value="gif">GIF 动图</option><option value="video">视频（≤25MB）</option><option value="audio">音乐 / 声音（≤25MB）</option></select>
+      <button class="btn" id="bxAdd">添加</button><button class="btn" id="bxPreview">预览这个盒子</button><button class="btn" id="bxDone">完成</button></div>
+  </div>
+</div>
+<input id="bxFile" type="file" hidden>
+<div id="boxPlayer" class="overlay hide"><div id="bxStage"></div><div id="bxBar"></div><button id="bxClose" class="btn">✕</button></div>
 
 <!-- 管理照片 -->
 <div id="manager" class="overlay hide">
@@ -740,6 +782,37 @@ const pMat = new THREE.ShaderMaterial({
 const treePoints = new THREE.Points(pGeo, pMat);
 treePoints.frustumCulled = false;   // 位置在着色器里变化，包围盒不可信
 treeGroup.add(treePoints);
+
+/* ============ 【新增】礼物盒：可点击的“隐形碰撞盒” + 有礼物的盒子上方的小光点 ============
+ * 树下的 6 个礼物盒本来只是粒子。这里给每个盒子放一个看不见的碰撞盒（挂在 treeGroup 下，跟着树转 / 缩放），
+ * 点击时用射线检测；盒子里放了礼物，就会在盒子上方亮一颗会呼吸的金色光点。只在“星光树 + 圣诞树形态 + 已聚拢”时可点。 */
+const boxGifts = Array.from({length:BOXES.length}, () => []);   // 作者：每个盒子的礼物层 [{t,text,file,url,name}]
+const boxHits = [], boxMarks = [];
+{ BOXES.forEach((b, i) => {
+    const [ang, rad, [w,h,d], kind, yaw] = b, cx = Math.cos(ang)*rad, cz = Math.sin(ang)*rad;
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w*1.3, h*1.5, d*1.3), new THREE.MeshBasicMaterial({ visible:false }));
+    m.position.set(cx, TREE_BASE + h*0.7, cz); m.rotation.y = -yaw; m.userData.box = i; treeGroup.add(m); boxHits.push(m);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map:glowTex, color:0xffd24a, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending }));
+    sp.position.set(cx, TREE_BASE + h*1.18 + 0.75, cz); sp.visible = false; treeGroup.add(sp); boxMarks.push(sp);
+  }); }
+const boxSeen = new Set();                                      // 收礼人：已经拆过的盒子
+function boxesActive(){ return style === 'A' && S.shapeE < 0.05 && Math.max(S.roseE, S.pinkE) < 0.05 && S.p > 0.95; }
+function boxHasGift(i){ return R.on ? !!(R.boxes && R.boxes[i] && R.boxes[i].length) : boxGifts[i].length > 0; }
+function updateBoxes(t){
+  const on = boxesActive();
+  for (let i=0;i<boxMarks.length;i++){
+    const sp = boxMarks[i], show = on && boxHasGift(i);
+    sp.visible = show; if (!show) continue;
+    const k = boxSeen.has(i) ? 0.55 : 1, pulse = 0.85 + 0.25*Math.sin(t*2.4 + i);
+    sp.scale.setScalar(1.1*k*pulse); sp.material.opacity = boxSeen.has(i) ? 0.4 : 0.9;
+  }
+}
+const _bray = new THREE.Raycaster(), _bndc = new THREE.Vector2();
+function pickBox(cx, cy){
+  if (!boxesActive()) return -1;
+  _bndc.set(cx/innerWidth*2-1, -(cy/innerHeight)*2+1); _bray.setFromCamera(_bndc, camera);
+  const h = _bray.intersectObjects(boxHits, false)[0]; return h ? h.object.userData.box : -1;
+}
 
 /* ============ 4. 装饰球 / 雪花 / 飞升粒子 / 星星 ============ */
 
@@ -1808,7 +1881,7 @@ function frame(){
   if (styleB) styleB.aurora.material.uniforms.uAmt.value += ((style==='B' ? 1 : 0) - styleB.aurora.material.uniforms.uAmt.value) * (1 - Math.exp(-dt*1.5));
   if (S.p !== lastP || S.p < 1 || S.shapeE !== lastShape || rp !== lastRP){ updateOrnaments(S.p); lastP = S.p; lastShape = S.shapeE; lastRP = rp; }
 
-  updateSnow(dt, t); updateBackground(dt); updateSpace(dt, t); updateCarousel(dt);
+  updateSnow(dt, t); updateBackground(dt); updateSpace(dt, t); updateCarousel(dt); updateBoxes(t);
   // 有名字时：抵消树的自转（星星是树的子节点），只在正面左右小幅摆动，保证名字始终朝向观众
   star.rotation.y = starName ? Math.sin(t*0.7)*0.4 - treeGroup.rotation.y : star.rotation.y + dt*1.3;
   star.scale.setScalar(Math.max(0.001, (0.55 + 0.45*e) * (1 + Math.sin(t*3)*0.06) * (1 - Math.max(S.shapeE, rp))));   // 变成爱心 / 玫瑰 / 粉色树后树顶星星淡出
@@ -1834,6 +1907,7 @@ let ctxLost = 0, dbgEl = null, dbgFps = 0;
 canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); ctxLost++; });
 canvas.addEventListener('webglcontextrestored', () => { applySize(); });
 if (urlParams.get('debug') === '1'){
+  window.__boxPos = () => boxHits.map(m => { const v = m.getWorldPosition(new THREE.Vector3()).project(camera); return [Math.round((v.x+1)/2*innerWidth), Math.round((1-v.y)/2*innerHeight)]; });   // 调试：各礼物盒的屏幕坐标（自动化测试用）
   dbgEl = document.createElement('div');
   dbgEl.style.cssText = 'position:fixed;left:8px;top:50%;z-index:99;font:11px/1.4 monospace;color:#0f0;background:rgba(0,0,0,.6);padding:4px 6px;pointer-events:none;white-space:pre';
   document.body.appendChild(dbgEl);
@@ -2075,6 +2149,109 @@ function renderStarters(){
   });
 }
 
+/* ============ 【新增】礼物盒：作者编辑 / 收礼人拆礼物 ============
+ * 数据：data.g = [ 盒子0的层[], 盒子1的层[], … ]；每层 {t:'text'|'image'|'gif'|'video'|'audio', c:文字}。
+ * 文件层上传到存储桶 gifts/<编号>/b<盒子号>_<层号>。收礼人点盒子 → 按层顺序拆：视频 / 音乐播完（或点“继续”）进入下一层，最后一层停留，就是真正的礼物。 */
+const BX_MAX_LAYERS = 4, BX_TEXT_MAX = 500, BX_MB = 25;
+const BX_TYPE_NAME = { text:'文字卡片', image:'图片', gif:'GIF 动图', video:'视频', audio:'音乐 / 声音' };
+let bxCur = 0, bxPendingType = null;
+function bxLayersOf(i){                                           // 统一成 {t,text,url}：作者读本地文件，收礼人读云端链接
+  if (R.on) return (R.boxes && R.boxes[i]) || [];
+  return boxGifts[i].map(L => ({ t:L.t, text:L.text, url:L.url }));
+}
+/* ---- 编辑器 ---- */
+function bxRender(){
+  const tabs = $('bxTabs'); tabs.textContent = '';
+  boxGifts.forEach((g, i) => { const b = document.createElement('button'); b.className = 'btn' + (i === bxCur ? ' on' : '') + (g.length ? ' filled' : ''); b.textContent = '盒子 ' + (i+1); b.onclick = () => { bxCur = i; bxRender(); }; tabs.appendChild(b); });
+  const box = $('bxLayers'); box.textContent = '';
+  const layers = boxGifts[bxCur];
+  if (!layers.length){ const p = document.createElement('p'); p.className = 'mgrhint'; p.textContent = '这个盒子还是空的。下面选一种类型，点“添加”放第一层。'; box.appendChild(p); }
+  layers.forEach((L, j) => {
+    const row = document.createElement('div'); row.className = 'bxl';
+    const hd = document.createElement('div'); hd.className = 'hd';
+    const nm = document.createElement('span'); nm.textContent = `第 ${j+1} 层 · ${BX_TYPE_NAME[L.t]}` + (j === layers.length-1 ? '（最终礼物）' : ''); hd.appendChild(nm);
+    const mk = (txt, fn) => { const b = document.createElement('button'); b.textContent = txt; b.onclick = fn; hd.appendChild(b); };
+    if (j > 0) mk('↑', () => { [layers[j-1], layers[j]] = [layers[j], layers[j-1]]; bxRender(); });
+    if (j < layers.length-1) mk('↓', () => { [layers[j+1], layers[j]] = [layers[j], layers[j+1]]; bxRender(); });
+    mk('✕', () => { if (L.url) URL.revokeObjectURL(L.url); layers.splice(j, 1); bxRender(); });
+    row.appendChild(hd);
+    if (L.t === 'text'){
+      const ta = document.createElement('textarea'); ta.maxLength = BX_TEXT_MAX; ta.value = L.text || ''; ta.placeholder = '写下你想放进礼物里的话…（最多 500 字）';
+      ta.addEventListener('input', () => { L.text = ta.value; }); ta.addEventListener('keydown', e => e.stopPropagation()); row.appendChild(ta);
+    } else {
+      const f = document.createElement('div'); f.className = 'fn'; f.textContent = `${L.name || '文件'} · ${(L.blob.size/1048576).toFixed(1)} MB`; row.appendChild(f);
+    }
+    box.appendChild(row);
+  });
+}
+function openBoxEditor(i){ if (typeof i === 'number') bxCur = i; bxRender(); $('boxEditor').classList.remove('hide'); }
+$('boxBtn').onclick = () => openBoxEditor();
+$('bxDone').onclick = () => $('boxEditor').classList.add('hide');
+$('bxPreview').onclick = () => { $('boxEditor').classList.add('hide'); if (!boxGifts[bxCur].length) return toast('这个盒子还是空的'); playBox(bxCur); };
+$('bxAdd').onclick = () => {
+  const layers = boxGifts[bxCur], t = $('bxType').value;
+  if (layers.length >= BX_MAX_LAYERS) return toast(`每个盒子最多 ${BX_MAX_LAYERS} 层`);
+  if (t === 'text'){ layers.push({ t, text:'' }); bxRender(); return; }
+  bxPendingType = t; const inp = $('bxFile');
+  inp.accept = t === 'image' ? 'image/*' : t === 'gif' ? 'image/gif' : t === 'video' ? 'video/mp4,video/webm,video/quicktime' : 'audio/*';
+  inp.click();
+};
+$('bxFile').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; const t = bxPendingType; if (!f || !t) return;
+  const layers = boxGifts[bxCur]; if (layers.length >= BX_MAX_LAYERS) return;
+  try {
+    let blob = f;
+    if (t === 'image'){                                            // 图片统一转成 JPEG（最长边 1920），避免手机 HEIC 等格式收礼人打不开
+      const url = URL.createObjectURL(f); try { const im = await loadViaImg(url); blob = await canvasToBlob(compressToCanvas(im, im.naturalWidth, im.naturalHeight, 1920), 0.86); } finally { URL.revokeObjectURL(url); }
+    } else {
+      if (f.size > BX_MB*1048576) return toast(`文件太大（上限 ${BX_MB}MB）`);
+      if (t === 'gif' && f.type !== 'image/gif') return toast('请选择 GIF 文件');
+      if (t === 'video' && !/^video\/(mp4|webm|quicktime)$/.test(f.type)) return toast('视频请用 MP4 / WebM / MOV');
+      if (t === 'audio' && f.type && !f.type.startsWith('audio/')) return toast('请选择音频文件');
+    }
+    layers.push({ t, blob, name:f.name.slice(0, 40), url:URL.createObjectURL(blob) }); bxRender();
+  } catch(err){ console.warn(err); toast('这个文件读不出来，换一个试试'); }
+};
+
+/* ---- 拆礼物播放器 ---- */
+const BXP = { box:-1, idx:0, resumeMusic:false };
+function bxStopMedia(){ $('bxStage').querySelectorAll('video,audio').forEach(m => { try { m.pause(); } catch(e){} m.removeAttribute('src'); m.load?.(); }); }
+function playBox(i){
+  const layers = bxLayersOf(i); if (!layers.length) return;
+  BXP.box = i; BXP.idx = 0; BXP.resumeMusic = Music.playing; if (Music.playing) Music.stop();   // 播视频 / 声音时先停掉背景音乐
+  $('boxPlayer').classList.remove('hide'); bxShow();
+}
+function bxShow(){
+  const layers = bxLayersOf(BXP.box), L = layers[BXP.idx], last = BXP.idx === layers.length-1;
+  const st = $('bxStage'), bar = $('bxBar'); bxStopMedia(); st.textContent = ''; bar.textContent = '';
+  st.classList.remove('pop'); void st.offsetWidth; st.classList.add('pop');
+  const next = () => { if (last) bxClose(); else { BXP.idx++; bxShow(); } };
+  const btn = (txt, fn) => { const b = document.createElement('button'); b.className = 'btn'; b.textContent = txt; b.onclick = fn; bar.appendChild(b); };
+  if (L.t === 'text'){ const c = document.createElement('div'); c.className = 'bxcard'; c.textContent = L.text || ''; st.appendChild(c); }
+  else if (L.t === 'image' || L.t === 'gif'){ const im = document.createElement('img'); im.src = L.url; im.alt = ''; st.appendChild(im); }
+  else if (L.t === 'video'){
+    const v = document.createElement('video'); v.src = L.url; v.autoplay = true; v.playsInline = true; v.controls = true; if (!last) v.classList.add('full');
+    v.onended = () => { if (!last) next(); }; v.onerror = () => toast('视频加载失败'); st.appendChild(v); v.play?.().catch(() => {});
+  } else {
+    const n = document.createElement('div'); n.className = 'bxnote'; n.textContent = '♪'; st.appendChild(n);
+    const a = document.createElement('audio'); a.src = L.url; a.autoplay = true; a.controls = true; a.onended = () => { if (!last) next(); }; st.appendChild(a); a.play?.().catch(() => {});
+  }
+  if (!last) btn((L.t === 'video' || L.t === 'audio') ? '跳过 →' : '继续 →', next);
+  else btn('收好礼物', bxClose);
+}
+function bxClose(){
+  bxStopMedia(); $('boxPlayer').classList.add('hide'); $('bxStage').textContent = ''; boxSeen.add(BXP.box);
+  if (BXP.resumeMusic) Music.start(); BXP.resumeMusic = false;
+}
+$('bxClose').onclick = bxClose;
+function openBox(i){
+  if (!boxHasGift(i)){
+    if (R.on) toast('这个盒子是空的'); else { toast('这个盒子还没放礼物，来放一个吧'); openBoxEditor(i); }
+    return;
+  }
+  addShake(0.5); navigator.vibrate?.(20); setTimeout(() => playBox(i), 380);
+}
+
 /* ---- 分享面板 ---- */
 function openShare(){
   if (!realCount()){ toast('请先添加至少一张自己的照片（示例照片不会被分享）'); return; }
@@ -2122,7 +2299,20 @@ async function createGift(){
       toast('正在上传梦幻圣诞音乐…', 60000);
       await sbUpload(`${gid}/dreammusic`, DreamMusic.file, DreamMusic.file.type || 'application/octet-stream');
     }
-    const data = { v:2, s:style, h: style === 'A' ? (S.pinkTarget ? 3 : S.roseTarget ? 2 : S.shapeTarget) : 0, to, from, letter, unlock, rs: roseStyle, p:items, music:!!Music.file, dm:!!DreamMusic.file };   // dm：有梦幻圣诞专属音乐（p[i].d：该照片是否出现在梦幻圣诞里）   // h：作者最后停在的形态（0 树 / 1 爱心 / 2 玫瑰 / 3 粉色爱心树）
+    // 【新增】礼物盒：逐层上传文件，文字层直接写进数据
+    const gdata = []; let hasBox = false;
+    for (let i = 0; i < boxGifts.length; i++){
+      const out = [];
+      for (let j = 0; j < boxGifts[i].length; j++){
+        const L = boxGifts[i][j];
+        if (L.t === 'text'){ const c = (L.text || '').trim().slice(0, BX_TEXT_MAX); if (c) out.push({ t:'text', c }); continue; }
+        toast(`正在上传礼物盒 ${i+1} 的第 ${j+1} 层…`, 120000);
+        const ct = L.t === 'image' ? 'image/jpeg' : L.t === 'gif' ? 'image/gif' : (L.blob.type || (L.t === 'video' ? 'video/mp4' : 'application/octet-stream'));
+        await sbUpload(`${gid}/b${i}_${out.length}`, L.blob, ct); out.push({ t:L.t });
+      }
+      if (out.length) hasBox = true; gdata.push(out);
+    }
+    const data = { v:2, s:hasBox ? 'A' : style, h: hasBox ? 0 : (style === 'A' ? (S.pinkTarget ? 3 : S.roseTarget ? 2 : S.shapeTarget) : 0), to, from, letter, unlock, rs: roseStyle, p:items, ...(hasBox ? { g: gdata } : {}), music:!!Music.file, dm:!!DreamMusic.file };   // dm：有梦幻圣诞专属音乐（p[i].d：该照片是否出现在梦幻圣诞里）   // h：作者最后停在的形态（0 树 / 1 爱心 / 2 玫瑰 / 3 粉色爱心树）
     const r = await fetch(`${SB_URL}/rest/v1/gifts`, { method:'POST', headers: sbHeaders({'Content-Type':'application/json', Prefer:'return=minimal'}),
       body: JSON.stringify({ id: gid, owner_hash: await sha256hex(okey), data }) });
     if (!r.ok) throw new Error('gift ' + r.status);
@@ -2210,7 +2400,7 @@ function setupRecipientIntro(){
   const d = R.data;
   $('introTitle').textContent = d.to ? `欢迎你，${d.to}` : '欢迎，你来了';                       // 欢迎语带上收礼人的名字
   $('introLine').textContent = (d.from ? `${d.from} 为你藏好了一份回忆` : '一份藏着回忆的礼物') + '\n轻点“打开礼物”开始';
-  $('introSub').textContent = '轻点照片，一张一张看；全部看完之后，还有一封信';
+  $('introSub').textContent = '轻点照片，一张一张看；全部看完之后，还有一封信' + ((R.boxes || []).some(b => b.length) ? '\n树下发光的礼物盒，也可以点开' : '');
   $('startMouse').textContent = '打开礼物'; $('startMouse').style.opacity = 1;
   $('startCam').textContent = '用手势打开（需要摄像头）'; $('startCam').style.opacity = .7;
   if (isMobile) $('startCam').style.display = 'none';
@@ -2255,6 +2445,10 @@ async function loadShared(){
     else if (data.h === 1){ S.shapeTarget = 1; S.shape = 1; S.shapeE = 1; }
     else if (data.h === 2){ if (typeof data.rs === 'number' && ROSE_STYLES[data.rs]) setRoseStyle(data.rs); S.roseTarget = 1; S.rose = 1; S.roseE = 1; }       // 【新增】玫瑰
     else if (data.h === 3){ S.pinkTarget = 1; S.pink = 1; S.pinkE = 1; }       // 【新增】粉色爱心树   // 送礼人把礼物停在爱心上：收礼人也看到爱心
+    if (Array.isArray(data.g)){                              // 【新增】礼物盒里的礼物
+      R.boxes = data.g.slice(0, BOXES.length).map((layers, i) => !Array.isArray(layers) ? [] : layers.slice(0, BX_MAX_LAYERS).map((L, j) => ({
+        t: BX_TYPE_NAME[L && L.t] ? L.t : 'text', text: String((L && L.c) || '').slice(0, BX_TEXT_MAX), url: `${SB_URL}/storage/v1/object/public/gifts/${R.id}/b${i}_${j}` })));
+    }
     setStarName(String(data.to || ''));
     if (data.music === true) Music.useFileUrl(sbMusicUrl(R.id), false);
     if (data.dm === true) setDreamMusicUrl(sbDreamMusicUrl(R.id));   // 送礼人给梦幻圣诞单独选了歌
@@ -2327,6 +2521,7 @@ addEventListener('pointerup', e => {
   const moved = drag.moved; drag = null;
   if (moved >= 5) return;                                   // 拖动不算点击
   const hit = pickPhoto(e.clientX, e.clientY);
+  if (!hit){ const bi = pickBox(e.clientX, e.clientY); if (bi >= 0){ openBox(bi); return; } }   // 【新增】点礼物盒
   if (R.on){ grabbed = (hit && hit !== grabbed) ? hit : null; return; }   // 收礼人：点照片看大图，再点放回；不能编辑
   if (hit) openEditor(hit);
   else if (S.mouseMode) S.target ? userScatter() : userFormTree();
