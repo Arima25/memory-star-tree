@@ -389,7 +389,7 @@ const BG_RISE = 1200;            // 炸开时向上飞升的背景粒子
 const TREE_H = 10, TREE_R = 4.2, TREE_BASE = -5;
 const ROT_COEF = 1.2;            // 右手位置 → 旋转速率系数
 const SCALE_MIN = 0.6, SCALE_MAX = 1.35;   // 左手控制的树缩放范围
-const MAX_PHOTOS = 10;           // 每份礼物最多 10 张真实照片（示例照片不计入）
+const MAX_PHOTOS = 15;           // 每份礼物最多 15 张真实照片（示例照片不计入）
 const PHOTO_MAX_PX = isMobile ? 800 : 1080;   // 屏幕上用的纹理最长边（手机更省显存）
 const FULL_MAX_PX = 1440;        // 本地保留的“分享用高清原图”最长边；分享时作者可再选 720 / 1080 / 1440
 const NOTE_MAX = 80;
@@ -421,9 +421,9 @@ scene.add(treeGroup);
 /* 主题：跟随系统深浅色。深色=纯黑；浅色=暮色深蓝（加色混合的光点需要暗底） */
 const themeMQ = window.matchMedia('(prefers-color-scheme: light)');
 function applyTheme(){
-  const c = themeMQ.matches ? 0x16254d : 0x000000;
+  const c = 0x000000;                                   // 纯黑深空：深色 / 浅色模式一致（旧版浅色模式的暮蓝底已移除）
   scene.background.set(c); scene.fog.color.set(c);
-  document.querySelector('meta[name=theme-color]').content = themeMQ.matches ? '#16254d' : '#000000';
+  document.querySelector('meta[name=theme-color]').content = '#000000';
 }
 themeMQ.addEventListener?.('change', applyTheme);
 applyTheme();
@@ -487,6 +487,57 @@ function heartHome(slot){                                // 照片在爱心上�
   return _hp;
 }
 
+/* ============ 【新增】粒子玫瑰 + 粉色螺旋爱心顶圣诞树：同一个粒子池的两组新目标坐标 / 颜色 ============
+ * 和爱心一样：每个粒子多带 aRose / aPink（目标坐标）与 aRoseC / aPinkC（目标颜色），着色器用 uRose / uPink 在各形态间缓动变形。
+ * 想改玫瑰花瓣层数 / 大小：改 ROSE_NP 与 roseSample；想改粉色树的螺旋圈数 / 爱心大小：改 pinkSample。 */
+const aRose  = new Float32Array(PARTICLES*3), aRoseC = new Float32Array(PARTICLES*3);
+const aPink  = new Float32Array(PARTICLES*3), aPinkC = new Float32Array(PARTICLES*3);
+const ROSE_NP = 38;                                       // 【新增】玫瑰花瓣数（黄金角排布，由内向外一层层张开）
+const ROSE_TOP = { x:0, y:0, z:0 };
+function roseSample(i){                                   // 【新增】第 i 个粒子 = 玫瑰上的一个点：84% 花瓣 / 9% 花茎 / 7% 叶子
+  const k = Math.random(); let x, y, z, c;
+  if (k < 0.84){
+    const idx = Math.min(ROSE_NP-1, Math.floor(Math.pow(Math.random(), 0.7)*ROSE_NP)), s = idx/(ROSE_NP-1);   // s：0 花心 → 1 最外层
+    const phi = idx*2.39996, R = 0.9 + 1.8*Math.pow(s, 0.8);                                                    // 每层花瓣是一块球面“碗片”：内层半径小（花苞），外层半径大
+    const v = Math.random()*2-1, w = Math.random();
+    const th = Math.max(0.06, (0.25 + 1.45*s) + (w-0.5)*(0.95 - 0.25*s) + v*v*0.18*s);                                          // 极角（从花顶往下量）：内层靠近花顶，外层垂到花的下半
+    const a = phi + v*(1.0 - 0.3*s) + th*0.6;                                                                    // 方位角：带一点螺旋，像层层包裹的花瓣
+    const rr = R*(1 + 0.12*s*Math.pow(Math.max(0, th-1.5), 1))*Math.sin(th); y = 0.8 + R*0.92*Math.cos(th);     // 外层花瓣下缘微微外翻
+    x = Math.cos(a)*rr; z = Math.sin(a)*rr;
+    const m = clamp(s*0.6 + w*0.2 + (Math.random()-0.5)*0.2, 0, 1);                                            // 花心深红 → 边缘玫粉
+    c = [1.0, 0.05 + 0.4*m, 0.12 + 0.42*m].map(q => q * (0.9 + 0.3*Math.random()));
+  } else if (k < 0.93){                                   // 花茎：略带弧度的细绿线
+    const t = Math.random(); y = -0.9 - t*5.7; x = 0.25*Math.sin(t*2.2) + (Math.random()-0.5)*0.12; z = (Math.random()-0.5)*0.12;
+    c = [0.12, 0.85, 0.28];
+  } else {                                                // 叶子：左右各一片
+    const side = Math.random() < 0.5 ? -1 : 1, l = Math.random(), w = Math.random()*2-1, y0 = side < 0 ? -3.2 : -4.3;
+    x = side*(0.2 + l*1.9); y = y0 + 0.75*l*(1-0.5*l); z = w*0.5*Math.sin(l*Math.PI);
+    c = [0.1, 0.75 + 0.2*Math.random(), 0.25];
+  }
+  aRose[i*3] = x; aRose[i*3+1] = y; aRose[i*3+2] = z; aRoseC[i*3] = c[0]; aRoseC[i*3+1] = c[1]; aRoseC[i*3+2] = c[2];
+}
+const PINK_Y0 = -5, PINK_YT = 2.4, PINK_HEART_Y = 4.5, PINK_HEART_K = 0.42;   // 【新增】粉色树：树底 / 树尖高度，顶部爱心中心高度与缩放
+function pinkSample(i){                                   // 【新增】第 i 个粒子 = 粉色树 or 树顶爱心上的一个点：87% 树身 / 13% 爱心
+  let x, y, z, c;
+  if (Math.random() < 0.87){
+    const t = Math.pow(Math.random(), 0.9), r0 = (1-t)*3.6;
+    y = PINK_Y0 + t*(PINK_YT-PINK_Y0);
+    if (Math.random() < 0.72){                            // 三条粉色螺旋彩带，从树底盘绕到树尖（5 圈）
+      const band = Math.floor(Math.random()*3), a = t*Math.PI*2*5 + band*Math.PI*2/3 + (Math.random()-0.5)*0.28, r = r0*(0.9 + 0.14*Math.random());
+      x = Math.cos(a)*r; z = Math.sin(a)*r; const m = 0.6 + 0.4*t;
+      c = [1.0*1.2, (0.38 + 0.3*m)*1.2, (0.66 + 0.2*m)*1.2];
+    } else {                                              // 树体内部较暗的填充
+      const a = Math.random()*Math.PI*2, r = r0*Math.sqrt(Math.random())*0.95; x = Math.cos(a)*r; z = Math.sin(a)*r;
+      c = [0.85, 0.3, 0.55];
+    }
+  } else {                                                // 树顶的粉色爱心（3D 鼓起）
+    const [ox, oy] = heartXY(Math.random()*Math.PI*2), s = Math.sqrt(Math.random()), zk = Math.sqrt(Math.max(0, 1-s*s));
+    x = ox*s*PINK_HEART_K; y = PINK_HEART_Y + oy*s*PINK_HEART_K; z = (Math.random()*2-1)*HEART_T*zk*PINK_HEART_K*1.7;   // 厚一点，转到侧面也像个爱心
+    c = [1.0*1.35, 0.22*1.35, 0.52*1.35];
+  }
+  aPink[i*3] = x; aPink[i*3+1] = y; aPink[i*3+2] = z; aPinkC[i*3] = c[0]; aPinkC[i*3+1] = c[1]; aPinkC[i*3+2] = c[2];
+}
+
 /* 礼物盒：[绕树的角度, 离树轴距离, 盒子宽高深, 盒色(1红 2金 3白), 盒子自身旋转]。放在树底一圈，红/金/白搭配 */
 const BOX_N = Math.round(PARTICLES*0.14);
 const BOXES = [
@@ -521,6 +572,7 @@ function boxSample(i){                                   // 第 i 个粒子 = �
 const aRnd    = new Float32Array(PARTICLES*4);   // x=聚合延迟 y=相位 z=颜色混合 w=大小/闪烁随机
 for (let i=0;i<PARTICLES;i++){
   heartSample(i);                                 // 爱心形态的目标坐标（同一个粒子）
+  roseSample(i); pinkSample(i);                   // 【新增】玫瑰 / 粉色爱心树的目标坐标与颜色（同一个粒子）
   if (i < BOX_N){ boxSample(i); }                 // 前 BOX_N 个粒子组成树下的礼物盒
   else {
   const t = Math.pow(Math.random(), 0.85);       // 0=树底 1=树尖
@@ -552,8 +604,16 @@ const VERT = /* glsl */`
   attribute vec4 aRnd;
   attribute vec3 aHeart;   // 爱心形态的目标坐标
   attribute float aBox;    // 礼物盒标记：0 无 / 1红盒 2金盒 3白盒 4金丝带 5红丝带
+  uniform float uRose;     // 【新增】玫瑰形态进度 0..1（JS 里已缓动，1.5 秒）
+  uniform float uPink;     // 【新增】粉色螺旋爱心树形态进度 0..1
+  attribute vec3 aRose;    // 【新增】玫瑰目标坐标
+  attribute vec3 aRoseC;   // 【新增】玫瑰目标颜色
+  attribute vec3 aPink;    // 【新增】粉色爱心树目标坐标
+  attribute vec3 aPinkC;   // 【新增】粉色爱心树目标颜色
   varying vec3 vCol;
   varying float vA;
+  float stageK(float u, float d){ float s = clamp((u - d*0.5)/0.6, 0.0, 1.0); return s*s*(3.0-2.0*s); }   // 【新增】带延迟的缓动
+  vec3 swirl(vec3 v, float s){ float a = sin(s*3.14159265)*1.6, c = cos(a), n = sin(a); return vec3(v.x*c - v.z*n, v.y, v.x*n + v.z*c); }   // 【新增】变形途中绕 Y 轴旋一下
   void main(){
     // 每个粒子有各自的延迟，使聚合/炸开呈现先后层次
     float q = clamp((uP - aRnd.x) / 0.65, 0.0, 1.0);
@@ -566,7 +626,14 @@ const VERT = /* glsl */`
     vec3 target = mix(position, aHeart, sh);
     float ta = sin(sh*3.14159265) * 1.6; float tc = cos(ta), ts = sin(ta);
     target.xz = vec2(target.x*tc - target.z*ts, target.x*ts + target.z*tc);
+    // 【新增】再叠两级目标：玫瑰、粉色螺旋爱心树（树顶爱心的粒子晚一点聚拢，所以是“先成树、后落爱心”）
+    float shR = stageK(uRose, aRnd.x);
+    float shP = stageK(uPink, aRnd.x + (aPink.y > 2.55 ? 0.3 : 0.0));
+    target = swirl(mix(target, aRose, shR), shR);
+    target = swirl(mix(target, aPink, shP), shP);
+    float nt = (1.0 - sh) * (1.0 - shR) * (1.0 - shP);          // 还剩多少“圣诞树”成分
     vec3 p = mix(aScat, target, e);
+    p *= 1.0 + 0.025*sin(uTime*1.8)*max(shR, shP);              // 【新增】玫瑰 / 粉色树：整体轻微呼吸
     // 散开时的漂浮
     float ph = aRnd.y;
     p += vec3(sin(uTime*0.6+ph), cos(uTime*0.5+ph*1.3), sin(uTime*0.7+ph*0.7)) * 0.38 * inv;
@@ -588,15 +655,16 @@ const VERT = /* glsl */`
     }
     // 爱心：粉色发光，外圈偏玫红、内部偏浅粉，光晕柔和浪漫
     vec3 heartCol = mix(vec3(1.0, 0.22, 0.52), vec3(1.0, 0.62, 0.78), aRnd.z * 0.8);
-    float boxK = aBox > 0.5 ? mix(1.0, 0.0, sh) : 0.0;            // 礼物盒粒子在树形态下更大更亮，才看得清盒子的轮廓
-    vCol = mix(treeCol, heartCol, sh) * (0.65 + 0.35*aRnd.w) * (1.0 + 0.7*boxK);
+    float boxK = aBox > 0.5 ? nt : 0.0;                            // 礼物盒粒子在树形态下更大更亮，才看得清盒子的轮廓
+    vec3 baseCol = mix(treeCol, heartCol, sh) * (0.65 + 0.35*aRnd.w) * (1.0 + 0.7*boxK);
+    vCol = mix(mix(baseCol, aRoseC * (0.8 + 0.4*aRnd.w), shR), aPinkC * (0.8 + 0.4*aRnd.w), shP);   // 【新增】颜色也随形态渐变
 
     // 闪烁
     float tw = 0.6 + 0.4*sin(uTime*(1.5+aRnd.w*3.0) + ph*5.0);
     vec4 mv = modelViewMatrix * vec4(p, 1.0);
     gl_Position = projectionMatrix * mv;
     // 树尖粒子在加色混合下会叠成一根发光柱：越靠近树尖，点越小、越淡
-    float tip = smoothstep(0.78, 1.0, hMix) * (1.0 - sh);       // 变成爱心后不再需要“树尖变淡”
+    float tip = smoothstep(0.78, 1.0, hMix) * nt;               // 变成爱心 / 玫瑰 / 粉色树后不再需要“树尖变淡”
     gl_PointSize = uSize * (0.6 + 0.8*aRnd.w) * (1.0 - 0.45*tip) * (1.0 + 0.6*boxK) * uPx / -mv.z;
     // 与场景雾效一致的深度淡出
     vA = tw * (1.0 - smoothstep(14.0, 40.0, -mv.z)) * (1.0 - 0.8*tip);
@@ -619,10 +687,14 @@ pGeo.setAttribute('aScat',    new THREE.BufferAttribute(scatPos, 3));
 pGeo.setAttribute('aRnd',     new THREE.BufferAttribute(aRnd, 4));
 pGeo.setAttribute('aHeart',   new THREE.BufferAttribute(aHeart, 3));   // 爱心目标坐标（与树共用同一个粒子池）
 pGeo.setAttribute('aBox',     new THREE.BufferAttribute(aBox, 1));     // 礼物盒标记
+pGeo.setAttribute('aRose',    new THREE.BufferAttribute(aRose, 3));    // 【新增】玫瑰
+pGeo.setAttribute('aRoseC',   new THREE.BufferAttribute(aRoseC, 3));
+pGeo.setAttribute('aPink',    new THREE.BufferAttribute(aPink, 3));    // 【新增】粉色螺旋爱心树
+pGeo.setAttribute('aPinkC',   new THREE.BufferAttribute(aPinkC, 3));
 const pMat = new THREE.ShaderMaterial({
   vertexShader: VERT, fragmentShader: FRAG,
   uniforms: {
-    uP:{value:0}, uTime:{value:0}, uSize:{value:0.24*densityK}, uPx:{value:400}, uShape:{value:0},
+    uP:{value:0}, uTime:{value:0}, uSize:{value:0.24*densityK}, uPx:{value:400}, uShape:{value:0}, uRose:{value:0}, uPink:{value:0},
     uGold:{value:new THREE.Vector3(...COL_GOLD)}, uBlue:{value:new THREE.Vector3(...COL_BLUE)},
     uMap:{value:glowTex}, uOpacity:{value: clamp(densityK*0.9, 0.2, 0.8)}
   },
@@ -670,7 +742,7 @@ function updateOrnaments(p){
     const tx = o.tree[0] + (o.heart[0]-o.tree[0])*sh, ty = o.tree[1] + (o.heart[1]-o.tree[1])*sh, tz = o.tree[2] + (o.heart[2]-o.tree[2])*sh;
     let x = o.scat[0] + (tx-o.scat[0])*e, y = o.scat[1] + (ty-o.scat[1])*e, z = o.scat[2] + (tz-o.scat[2])*e;
     const a = inv*3.2, ca = Math.cos(a), sa = Math.sin(a), nx = x*ca - z*sa; z = x*sa + z*ca; x = nx;
-    ornPos.set(x,y,z); ornScl.setScalar(o.size * (1 - 0.5*sh));      // 爱心形态下小球缩小一半，别抢了爱心的轮廓
+    ornPos.set(x,y,z); ornScl.setScalar(o.size * (1 - 0.5*sh) * (1 - Math.max(S.roseE, S.pinkE)));   // 【新增】玫瑰 / 粉色树：发光小球收起      // 爱心形态下小球缩小一半，别抢了爱心的轮廓
     ornM.compose(ornPos, ornQ, ornScl); ornMesh.setMatrixAt(i, ornM);
   }
   ornMesh.instanceMatrix.needsUpdate = true;
@@ -1050,10 +1122,10 @@ function placeOrnaments(){
 }
 function applyStyle(s){
   style = s;
-  if (s !== 'A'){ S.shapeTarget = 0; S.shape = 0; S.shapeE = 0; }   // 爱心 / 礼物盒只属于“星光”树形；此刻粒子都是散开的，瞬间复位看不出来
+  if (s !== 'A'){ S.shapeTarget = 0; S.shape = 0; S.shapeE = 0; S.roseTarget = S.rose = S.roseE = 0; S.pinkTarget = S.pink = S.pinkE = 0; }   // 爱心 / 礼物盒只属于“星光”树形；此刻粒子都是散开的，瞬间复位看不出来
   treePoints.visible = s === 'A';
   const iceLike = s === 'B' || s === 'L';                           // 冰晶 / 金银 共用同一棵枝条针叶树，只是配色不同
-  if (styleB){ styleB.group.visible = iceLike; styleB.aurora.visible = s === 'B'; }
+  if (styleB){ styleB.group.visible = iceLike; styleB.aurora.visible = false; }   // 极光已关闭：背景统一为纯黑深空（星尘 + 流星）
   if (iceLike) setIcePalette(s);
   for (const k of ['S', 'F']) if (formSys[k]) formSys[k].pts.visible = (s === k);   // 螺旋树 / 花束：各自的粒子系统
   ornMesh.visible = SHOW_GLOW_BALLS && (s === 'A' || s === 'B');    // 发光小球只挂在星光 / 冰晶上
@@ -1074,6 +1146,7 @@ function ensureStyle(s){
 }
 /* 切换时先“炸开”再重新聚合成另一种树，过渡自然 */
 function setStyle(s){
+  carouselUserTouched();
   if (s === style || switching || !(s in STYLE_NAMES)) return;
   ensureStyle(s);
   switching = true;
@@ -1299,6 +1372,63 @@ const BLOOM_BY_STYLE = { A:[0.55,0.75,0.5], B:[0.85,0.35,0.5], L:[0.70,0.42,0.60
 function showMerry(){ const el = $('merry'); el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); }
 function hideMerry(){ $('merry').classList.remove('on'); }
 
+/* ============ 4.7 深空背景：闪烁星尘 + 流星（移植自功能分支）============
+ * 背景纯黑；细碎微弱的白色星尘缓慢漂浮、各自闪烁；少量流星不定期划过，带淡白色短拖尾。对所有树形 / 形态生效，只改视觉，不碰交互。 */
+const SPACE_VERT = /* glsl */`
+  uniform float uTime, uPx; attribute float aPh; varying float vA;
+  void main(){
+    vA = 0.15 + 0.85*pow(0.5 + 0.5*sin(uTime*(0.5 + aPh*1.4) + aPh*60.0), 3.0);      // 微弱闪烁
+    vec3 p = position + vec3(sin(uTime*0.05 + aPh*40.0), cos(uTime*0.04 + aPh*70.0), sin(uTime*0.03 + aPh*20.0)) * 1.2;   // 缓慢随机漂浮
+    vec4 mv = modelViewMatrix * vec4(p, 1.0);
+    gl_Position = projectionMatrix * mv;
+    gl_PointSize = clamp((0.35 + aPh*0.9) * uPx * 0.0042 * (0.5 + vA*0.8), 1.0, 4.0);
+  }`;
+const SPACE_FRAG = /* glsl */`
+  uniform sampler2D uMap; varying float vA;
+  void main(){ float a = texture2D(uMap, gl_PointCoord).a; gl_FragColor = vec4(vec3(0.92,0.95,1.0) * vA * 0.55, a * vA); }`;
+const space = { dust:null, meteors:[], met:null, MET:3, TRAIL:24 };
+function buildSpace(){
+  const SN = isMobile ? 420 : 900, sp = new Float32Array(SN*3), sph = new Float32Array(SN);
+  for (let i=0;i<SN;i++){
+    const u = rnd(-1,1), th = rnd(0,Math.PI*2), sq = Math.sqrt(1-u*u), r = rnd(26,46);
+    sp[i*3] = Math.cos(th)*sq*r*1.3; sp[i*3+1] = u*r*0.85; sp[i*3+2] = -Math.abs(Math.sin(th)*sq*r) - 6; sph[i] = Math.random();
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(sp,3)); g.setAttribute('aPh', new THREE.BufferAttribute(sph,1));
+  space.uni = { uTime:{value:0}, uPx:uniB.uPx, uMap:{value:glowTex} };
+  space.dust = new THREE.Points(g, new THREE.ShaderMaterial({ vertexShader:SPACE_VERT, fragmentShader:SPACE_FRAG, uniforms:space.uni,
+    transparent:true, depthWrite:false, blending:THREE.AdditiveBlending, fog:false }));
+  space.dust.frustumCulled = false; scene.add(space.dust);
+
+  // 流星：3 颗轮流，每颗 24 个点的渐隐拖尾（一个 Points，每帧在 CPU 更新 72 个点）
+  const M = space.MET*space.TRAIL, mg = new THREE.BufferGeometry();
+  mg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(M*3),3));
+  mg.setAttribute('aA', new THREE.BufferAttribute(new Float32Array(M),1)); mg.setAttribute('aS', new THREE.BufferAttribute(new Float32Array(M),1));
+  space.met = new THREE.Points(mg, new THREE.ShaderMaterial({
+    vertexShader:`uniform float uPx; attribute float aA; attribute float aS; varying float vA;
+      void main(){ vA = aA; vec4 mv = modelViewMatrix*vec4(position,1.0); gl_Position = projectionMatrix*mv; gl_PointSize = clamp(aS*uPx/-mv.z, 0.0, 30.0); }`,
+    fragmentShader:`uniform sampler2D uMap; varying float vA; void main(){ float a = texture2D(uMap, gl_PointCoord).a*vA; if (a < 0.01) discard; gl_FragColor = vec4(vec3(0.95,0.97,1.0)*a*1.2, a); }`,
+    uniforms:{ uPx:uniB.uPx, uMap:{value:glowTex} }, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending, fog:false }));
+  space.met.frustumCulled = false; scene.add(space.met);
+  for (let i=0;i<space.MET;i++) space.meteors.push({ life:0, max:1, wait:2 + i*3.5, p:new THREE.Vector3(), v:new THREE.Vector3() });
+}
+function updateSpace(dt, t){
+  space.uni.uTime.value = t;
+  const pos = space.met.geometry.attributes.position, A = space.met.geometry.attributes.aA, Sz = space.met.geometry.attributes.aS;
+  space.meteors.forEach((m, mi) => {
+    if (m.life <= 0){
+      if ((m.wait -= dt) <= 0){ m.life = m.max = rnd(0.9,1.5); m.p.set(rnd(-6,34), rnd(12,26), rnd(-30,-16)); m.v.set(rnd(-30,-22), rnd(-14,-9), 0); }
+    } else { m.life -= dt; m.p.addScaledVector(m.v, dt); if (m.life <= 0) m.wait = rnd(2.5,6); }
+    const fade = m.life > 0 ? Math.min(1, m.life*3, (m.max - m.life)*4) : 0;
+    for (let j=0;j<space.TRAIL;j++){
+      const i = mi*space.TRAIL + j, f = j/space.TRAIL;
+      pos.setXYZ(i, m.p.x - m.v.x*f*0.12, m.p.y - m.v.y*f*0.12, m.p.z);
+      A.setX(i, fade*Math.pow(1-f,1.6)); Sz.setX(i, 0.5*(1 - f*0.7));
+    }
+  });
+  pos.needsUpdate = A.needsUpdate = Sz.needsUpdate = true;
+}
+buildSpace();
+
 /* ============ 全局状态 ============ */
 const S = {
   target: 1, p: 0,          // target: 0=炸开 1=成树；p: 当前进度（平滑追随 target）
@@ -1308,11 +1438,38 @@ const S = {
   scale: 1, scaleTarget: 1, // 左手控制的树缩放
   interacting: false,        // 用户正按着屏幕拖动（爱心的“回正面”暂停）
   shape: 0, shapeTarget: 0, shapeE: 0,   // 形状：0=圣诞树+礼物盒 1=爱心；shape 线性推进，shapeE 是缓动后的值（给着色器/照片/小球用）
+  rose: 0, roseTarget: 0, roseE: 0,      // 【新增】粒子玫瑰形态（同爱心：线性推进 + 缓动值）
+  pink: 0, pinkTarget: 0, pinkE: 0,      // 【新增】粉色螺旋爱心顶圣诞树形态
   shake: 0,                 // 摇一摇能量 0..1
   gesture: 'none',
   bgBoost: 0,
   mouseMode: false
 };
+/* ============ 【新增】自动轮播：8 个形态依次展示（星光树 == “圣诞树&礼物”，所以 9 个形态里只有 8 步）============
+ * 每个形态停留 8 秒，再用 1.5 秒过渡到下一个；散开状态下也照常轮播；握拳会聚回“当前”形态。
+ * 用户手动点“树形 / 形态”按钮、按 H/F/R/P、做手势、打开面板 / 梦幻圣诞、或收礼人模式时暂停；手动操作 30 秒后自动恢复。 */
+const CAROUSEL = [ {s:'B'}, {f:'heart'}, {f:'tree'}, {f:'rose'}, {f:'pink'}, {s:'L'}, {s:'S'}, {f:'bouquet'} ];
+const CAROUSEL_HOLD = 8, CAROUSEL_RESUME = 30;
+const car = { t:0, pause:0, auto:false };
+function carouselIndex(){                                    // 当前画面对应哪一步（用来从手动操作后的状态继续轮播）
+  if (style === 'B') return 0; if (style === 'L') return 5; if (style === 'S') return 6; if (style === 'F') return 7;
+  return S.shapeTarget ? 1 : S.roseTarget ? 3 : S.pinkTarget ? 4 : 2;
+}
+function carouselPaused(){
+  return R.on || switching || document.body.classList.contains('dreaming') || !!document.querySelector('.overlay:not(.hide)');
+}
+function updateCarousel(dt){
+  if (carouselPaused()){ car.t = 0; return; }
+  if (car.pause > 0){ car.pause -= dt; car.t = 0; return; }
+  car.t += dt;
+  if (car.t < CAROUSEL_HOLD + 1.5) return;                  // 8 秒停留 + 1.5 秒过渡
+  car.t = 0;
+  const st = CAROUSEL[(carouselIndex() + 1) % CAROUSEL.length];
+  car.auto = true;
+  try { if (st.s) setStyle(st.s); else toForm(st.f); } finally { car.auto = false; }
+}
+function carouselUserTouched(){ if (!car.auto){ car.pause = CAROUSEL_RESUME; car.t = 0; } }
+
 /* 收礼人状态：on=是否在看别人的礼物，seen=已看过的照片 id，done=是否已触发结局 */
 const R = { on:false, id:"", data:null, seen:new Set(), done:false };
 
@@ -1489,8 +1646,16 @@ function pickPhoto(clientX, clientY){
 const tmpV = new THREE.Vector3(), tmpF = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), tmpQ2 = new THREE.Quaternion();
 const AXIS_Y = new THREE.Vector3(0,1,0);
 const clock = new THREE.Clock();
-let lastP = -1, lastShape = -1, lastCaption = null, shapeBtnState = -1;
+let lastP = -1, lastShape = -1, lastRP = -1, lastCaption = null, shapeBtnState = -1;
 
+/* 【新增】照片在玫瑰 / 粉色树上的“家”：按张数 n 均匀分布（第 i 张 / 共 n 张） */
+function roseHome(i, n){ const a = (i + 0.5)/Math.max(1,n)*Math.PI*2, k = i % 2; return [Math.cos(a)*(3.9 + 0.3*k), 0.3 + (k ? -0.9 : 0.9), Math.sin(a)*(3.9 + 0.3*k)]; }
+function pinkHome(i, n){ const t = 0.12 + 0.66*(i + 0.5)/Math.max(1,n), a = t*Math.PI*2*5 + 0.5, r = (1-t)*3.6 + 0.55; return [Math.cos(a)*r, PINK_Y0 + t*(PINK_YT-PINK_Y0), Math.sin(a)*r]; }
+function formLabel(){                                         // 当前形态的中文名（按钮文字用）
+  if (style === 'F') return '花束';
+  if (style === 'A'){ if (S.roseTarget) return '粒子玫瑰'; if (S.pinkTarget) return '粉色爱心树'; if (S.shapeTarget) return '爱心'; }
+  return '圣诞树';
+}
 function updatePhotos(t, dt, e){
   treeGroup.updateMatrixWorld();
   const camPos = camera.position, fwd = tmpF.set(0,0,-1).applyQuaternion(camera.quaternion);
@@ -1509,8 +1674,11 @@ function updatePhotos(t, dt, e){
     const tt = 0.14 + 0.62*(((ph.slot+1)*0.6180339)%1), ang = ph.slot*2.39996;
     const r = surfaceR(tt)*0.95 + 0.4;                                  // 随树形轮廓变化
     const tx0 = Math.cos(ang)*r, ty0 = TREE_BASE + tt*TREE_H, tz0 = Math.sin(ang)*r;
-    const hp = heartHome(ph.slot), sh = S.shapeE;                       // 爱心表面上的“家”；照片在两种形态下都显示
+    const pIdx = photos.indexOf(ph);
+    const hp = heartHome(ph.slot), sh = S.shapeE;                       // 爱心表面上的“家”；照片在各种形态下都显示
     let hx = tx0 + (hp.x - tx0)*sh, hy = ty0 + (hp.y - ty0)*sh, hz = tz0 + (hp.z - tz0)*sh;
+    if (S.roseE > 0.001){ const rh = roseHome(pIdx, photos.length); hx += (rh[0]-hx)*S.roseE; hy += (rh[1]-hy)*S.roseE; hz += (rh[2]-hz)*S.roseE; }      // 【新增】玫瑰：照片均匀环绕在花瓣外侧
+    if (S.pinkE > 0.001){ const pk = pinkHome(pIdx, photos.length); hx += (pk[0]-hx)*S.pinkE; hy += (pk[1]-hy)*S.pinkE; hz += (pk[2]-hz)*S.pinkE; }   // 【新增】粉色树：照片沿螺旋均匀分布
     const isF = style === 'F';
     if (isF){ const b = bouquetHome(ph.slot, t); hx = b[0]; hy = b[1]; hz = b[2]; }   // 花束：照片环绕花球公转
 
@@ -1525,7 +1693,9 @@ function updatePhotos(t, dt, e){
 
     tmpQ.setFromAxisAngle(AXIS_Y, isF ? Math.atan2(hx,hz) : Math.atan2(tx0,tz0));   // 树 / 花束：朝向外侧
     tmpQ2.setFromAxisAngle(AXIS_Y, hp.z >= 0 ? 0 : Math.PI);            // 爱心：朝向 ±Z（前面 / 背面）
-    tmpQ.slerp(tmpQ2, sh).premultiply(treeGroup.quaternion);            // 两种朝向按形态混合，再带上整体旋转
+    tmpQ.slerp(tmpQ2, sh);
+    if (S.roseE > 0.001 || S.pinkE > 0.001){ tmpQ2.setFromAxisAngle(AXIS_Y, Math.atan2(hx,hz)); tmpQ.slerp(tmpQ2, Math.max(S.roseE, S.pinkE)); }   // 【新增】玫瑰 / 粉色树：照片朝向外侧
+    tmpQ.premultiply(treeGroup.quaternion);            // 两种朝向按形态混合，再带上整体旋转
     tmpQ2.copy(camera.quaternion).slerp(tmpQ, e).slerp(camera.quaternion, g);
     ph.mesh.quaternion.copy(tmpQ2);
 
@@ -1549,15 +1719,18 @@ function frame(){
   const e = smooth(clamp(S.p,0,1));
 
   // 形状：0=圣诞树+礼物盒 1=爱心。约 1.8 秒的缓动过渡（粒子在着色器里各自带延迟，所以有先后层次）
-  if (S.shape < S.shapeTarget) S.shape = Math.min(S.shapeTarget, S.shape + dt/1.8);
-  else if (S.shape > S.shapeTarget) S.shape = Math.max(S.shapeTarget, S.shape - dt/1.8);
-  S.shapeE = smooth(clamp(S.shape,0,1));
-  pMat.uniforms.uShape.value = S.shapeE;
-  { const lbl = '形态：' + (style === 'F' ? '花束' : (S.shapeTarget && style === 'A' ? '爱心' : '圣诞树'));   // 形态按钮：圣诞树 → 爱心 → 花束
+  // 【新增】三个“变形目标”（爱心 / 玫瑰 / 粉色爱心树）统一按 1.5 秒线性推进，再做缓动；它们互相切换时旧的退下、新的升起 = 直接形变
+  const stepTo = (k, tk) => { const v = S[k], g = S[tk]; S[k] = v < g ? Math.min(g, v + dt/1.5) : Math.max(g, v - dt/1.5); };
+  stepTo('shape', 'shapeTarget'); stepTo('rose', 'roseTarget'); stepTo('pink', 'pinkTarget');
+  S.shapeE = smooth(clamp(S.shape,0,1)); S.roseE = smooth(clamp(S.rose,0,1)); S.pinkE = smooth(clamp(S.pink,0,1));
+  pMat.uniforms.uShape.value = S.shapeE; pMat.uniforms.uRose.value = S.roseE; pMat.uniforms.uPink.value = S.pinkE;
+  const rp = Math.max(S.roseE, S.pinkE);                                  // 玫瑰 / 粉色树成分：用来隐藏树顶星星和装饰球
+  { const lbl = '形态：' + formLabel();                                    // 形态按钮：圣诞树 → 爱心 → 花束 → 粒子玫瑰 → 粉色爱心树
     if (shapeBtnState !== lbl){ shapeBtnState = lbl; $('shapeBtn').textContent = lbl; } }
 
   // 旋转 = 自转 + 右手位置（越靠边越快，系数 ROT_COEF）
-  const auto = (S.target===1 ? 0.22 : 0.06) * (1 - S.shapeE);   // 爱心不整圈自转（侧面看像个圆球）
+  // 【新增】玫瑰自转 30°/秒，粉色树 25°/秒（弧度 0.5236 / 0.4363），按形态成分混合
+  const auto = (S.target===1 ? 0.22 : 0.06) * (1 - S.shapeE) * (1 - rp) + (0.5236*S.roseE + 0.4363*S.pinkE) * e;   // 爱心不整圈自转（侧面看像个圆球）
   let hand = 0;
   if (S.handPresent){
     const o = S.handOff, dz = 0.12;
@@ -1585,12 +1758,12 @@ function frame(){
   pMat.uniforms.uP.value = S.p; pMat.uniforms.uTime.value = t;
   uniB.uP.value = S.p; uniB.uTime.value = t;                         // 冰晶树共用同一组 uniform
   if (styleB) styleB.aurora.material.uniforms.uAmt.value += ((style==='B' ? 1 : 0) - styleB.aurora.material.uniforms.uAmt.value) * (1 - Math.exp(-dt*1.5));
-  if (S.p !== lastP || S.p < 1 || S.shapeE !== lastShape){ updateOrnaments(S.p); lastP = S.p; lastShape = S.shapeE; }
+  if (S.p !== lastP || S.p < 1 || S.shapeE !== lastShape || rp !== lastRP){ updateOrnaments(S.p); lastP = S.p; lastShape = S.shapeE; lastRP = rp; }
 
-  updateSnow(dt, t); updateBackground(dt);
+  updateSnow(dt, t); updateBackground(dt); updateSpace(dt, t); updateCarousel(dt);
   // 有名字时：抵消树的自转（星星是树的子节点），只在正面左右小幅摆动，保证名字始终朝向观众
   star.rotation.y = starName ? Math.sin(t*0.7)*0.4 - treeGroup.rotation.y : star.rotation.y + dt*1.3;
-  star.scale.setScalar(Math.max(0.001, (0.55 + 0.45*e) * (1 + Math.sin(t*3)*0.06) * (1 - S.shapeE)));   // 变成爱心后树顶星星淡出
+  star.scale.setScalar(Math.max(0.001, (0.55 + 0.45*e) * (1 + Math.sin(t*3)*0.06) * (1 - Math.max(S.shapeE, rp))));   // 变成爱心 / 玫瑰 / 粉色树后树顶星星淡出
 
   updatePhotos(t, dt, e);
   // 自适应分辨率：帧率不足时降低渲染分辨率。必须在 render 之前改尺寸——改尺寸会清空画布，
@@ -1650,17 +1823,20 @@ function userFormTree(){
 function userScatter(){ S.target = 0; grabbed = null; }
 /* 形态：握拳 = 圣诞树+礼物盒；比心 = 爱心。爱心用的是“星光”树形的那批粒子，
  * 所以如果当前是冰晶树形，先切回星光再变形（切换本身会先炸开再聚合，约 0.8 秒）。 */
-function toForm(f){                                         // f：'tree' 圣诞树+礼物盒 | 'heart' 爱心 | 'bouquet' 纸艺花束
-  const want = f === 'bouquet' ? 'F' : 'A';                  // 花束是另一套粒子（F）；爱心 / 礼物盒是“星光”树形那批粒子（A）
-  const go = () => { S.shapeTarget = f === 'heart' ? 1 : 0; userFormTree(); };
+function toForm(f){
+  carouselUserTouched();                                         // f：'tree' 圣诞树+礼物盒 | 'heart' 爱心 | 'bouquet' 纸艺花束 | 'rose' 【新增】粒子玫瑰 | 'pink' 【新增】粉色螺旋爱心树
+  const want = f === 'bouquet' ? 'F' : 'A';                  // 花束是另一套粒子（F）；爱心 / 玫瑰 / 粉色树 / 礼物盒 都是“星光”树形那批粒子（A）
+  const go = () => { S.shapeTarget = f === 'heart' ? 1 : 0; S.roseTarget = f === 'rose' ? 1 : 0; S.pinkTarget = f === 'pink' ? 1 : 0; userFormTree(); };
   if (style !== want){
-    if (want === 'A' && style !== 'F') toast('爱心和礼物盒用“星光”树形变形，已为你切换');
+    if (want === 'A' && style !== 'F' && !car.auto) toast('爱心和礼物盒用“星光”树形变形，已为你切换');
     setStyle(want); setTimeout(go, 800);                     // 切换本身会先炸开再聚合；等它完成再进入目标形态
   } else go();
 }
 function userHeart(){ toForm('heart'); }
-function toggleShape(){                                      // 按钮 / H 键：圣诞树 → 爱心 → 花束 → 圣诞树（没有摄像头、手机上也能用）
-  if (style === 'F') toForm('tree');
+function toggleShape(){                                      // 按钮 / H 键：圣诞树 → 爱心 → 花束 → 粒子玫瑰 → 粉色爱心树 → 圣诞树（没有摄像头、手机上也能用）
+  if (style === 'F') toForm('rose');
+  else if (style === 'A' && S.pinkTarget) toForm('tree');
+  else if (style === 'A' && S.roseTarget) toForm('pink');
   else if (style === 'A' && S.shapeTarget) toForm('bouquet');
   else toForm('heart');
 }
@@ -1898,7 +2074,7 @@ async function createGift(){
       toast('正在上传梦幻圣诞音乐…', 60000);
       await sbUpload(`${gid}/dreammusic`, DreamMusic.file, DreamMusic.file.type || 'application/octet-stream');
     }
-    const data = { v:2, s:style, h: style === 'A' ? S.shapeTarget : 0, to, from, letter, unlock, p:items, music:!!Music.file, dm:!!DreamMusic.file };   // dm：有梦幻圣诞专属音乐（p[i].d：该照片是否出现在梦幻圣诞里）   // h：作者最后停在的形态（0 树 / 1 爱心）
+    const data = { v:2, s:style, h: style === 'A' ? (S.pinkTarget ? 3 : S.roseTarget ? 2 : S.shapeTarget) : 0, to, from, letter, unlock, p:items, music:!!Music.file, dm:!!DreamMusic.file };   // dm：有梦幻圣诞专属音乐（p[i].d：该照片是否出现在梦幻圣诞里）   // h：作者最后停在的形态（0 树 / 1 爱心 / 2 玫瑰 / 3 粉色爱心树）
     const r = await fetch(`${SB_URL}/rest/v1/gifts`, { method:'POST', headers: sbHeaders({'Content-Type':'application/json', Prefer:'return=minimal'}),
       body: JSON.stringify({ id: gid, owner_hash: await sha256hex(okey), data }) });
     if (!r.ok) throw new Error('gift ' + r.status);
@@ -2028,7 +2204,9 @@ async function loadShared(){
         { filter: FILTERS[it.f] ? it.f : 'none', note: String(it.n || '').slice(0, NOTE_MAX), dream: it.d !== 0 });   // 旧礼物没有 d 字段：默认都参与梦幻圣诞
     });
     if (['B', 'L', 'S', 'F'].includes(data.s)) setStyle(data.s);   // 树形 / 形态与送礼人一致
-    else if (data.h === 1){ S.shapeTarget = 1; S.shape = 1; S.shapeE = 1; }   // 送礼人把礼物停在爱心上：收礼人也看到爱心
+    else if (data.h === 1){ S.shapeTarget = 1; S.shape = 1; S.shapeE = 1; }
+    else if (data.h === 2){ S.roseTarget = 1; S.rose = 1; S.roseE = 1; }       // 【新增】玫瑰
+    else if (data.h === 3){ S.pinkTarget = 1; S.pink = 1; S.pinkE = 1; }       // 【新增】粉色爱心树   // 送礼人把礼物停在爱心上：收礼人也看到爱心
     setStarName(String(data.to || ''));
     if (data.music === true) Music.useFileUrl(sbMusicUrl(R.id), false);
     if (data.dm === true) setDreamMusicUrl(sbDreamMusicUrl(R.id));   // 送礼人给梦幻圣诞单独选了歌
@@ -2110,6 +2288,8 @@ addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
   if (k === 's') addShake(1);                                // 桌面测试摇一摇
   if (k === 'h') toggleShape();                              // H：圣诞树 → 爱心 → 花束 → 圣诞树
+  if (k === 'r') toForm('rose');                            // 【新增】R：粒子玫瑰
+  if (k === 'p') toForm('pink');                            // 【新增】P：粉色螺旋爱心树
   if (k === 'f') toForm('bouquet');                          // F：直接变花束
   if (!S.mouseMode) return;
   if (k === 'g') grabNearestCenter();
@@ -2138,7 +2318,8 @@ function applyGesture(g){
   if (g === S.gesture) return;
   const prev = S.gesture; S.gesture = g;
   if (prev === 'pinch') grabbed = null;                     // 松开 → 照片归位
-  if (g === 'fist'){ if (style === 'F') toForm('tree'); else { S.shapeTarget = 0; userFormTree(); } }   // 握拳：聚成 圣诞树 + 礼物盒（当前是花束就先回到星光树）
+  if (g === 'fist'){ if (S.target === 0) userFormTree();   // 【新增】散开时握拳：聚回当前形态
+    else if (style === 'F') toForm('tree'); else { S.shapeTarget = 0; S.roseTarget = 0; S.pinkTarget = 0; userFormTree(); } }   // 握拳：聚成 圣诞树 + 礼物盒（当前是花束就先回到星光树）
   else if (g === 'heart') userHeart();                              // 比心：同一批粒子变形成爱心
   else if (g === 'open') userScatter();
   else if (g === 'pinch') grabNearestCenter();

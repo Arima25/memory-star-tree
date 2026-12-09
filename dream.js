@@ -489,7 +489,7 @@ class Dream {
     this.photoGroup = new THREE.Group(); scene.add(this.photoGroup);
     this.polas = [];
     // 照片来源：优先用作者选中的照片；一张都没选就用默认的 3 张青蛙拍立得
-    const mine = (this.opts.photos || []).slice(0, 10);
+    const mine = (this.opts.photos || []).slice(0, 15);
     const imgs = mine.length ? mine.map(p => p.img) : await Promise.all([1, 2, 3].map(i => tryLoadImage('./dream/frog' + i)));
     const looks = mine.length ? mine.map(p => ({ caption: shortCaption(p.note) })) : FROG_LOOKS;
     // 时间轴按张数伸缩：≤3 张每张 3.7 秒；更多张则每张最短 2.6 秒。照片阶段变长/变短多少，后面的“重组成树、回归星空”就顺延/提前多少
