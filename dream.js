@@ -408,14 +408,19 @@ function tryLoadImage(base){                              // dream/frogN.jpg / .
 
 /* ============ 主体 ============ */
 let inst = null;
-export async function openDream(){
+/* opts.photos：[{ img: 画布/图片, note: 备注 }]，作者在“管理照片”里为梦幻圣诞选中的照片（没有就用默认的青蛙拍立得）。
+ * 音乐不在这里处理：dream.js 只会派发事件，由主页面切换音乐 ——
+ *   'dream-restart'（开始 / 再看一遍）  'dream-closed'（关闭，主页面据此恢复首页音乐） */
+export async function openDream(opts = {}){
   if (inst){ inst.restart(); return; }
-  inst = new Dream();
+  inst = new Dream(opts);
   await inst.init();
 }
 export function closeDream(){ if (inst){ inst.destroy(); inst = null; } }
+function shortCaption(s){ s = (s || '').replace(/\s+/g, ' ').trim(); return s.length > 14 ? s.slice(0, 13) + '…' : s; }   // 相纸底部只放得下一行短字
 
 class Dream {
+  constructor(opts){ this.opts = opts || {}; }
   async init(){
     // ---- DOM ----
     const root = this.root = document.createElement('div');
@@ -483,8 +488,16 @@ class Dream {
     // ---- 拍立得 ----
     this.photoGroup = new THREE.Group(); scene.add(this.photoGroup);
     this.polas = [];
-    const imgs = await Promise.all([1, 2, 3].map(i => tryLoadImage('./dream/frog' + i)));
-    FROG_LOOKS.forEach((look, i) => {
+    // 照片来源：优先用作者选中的照片；一张都没选就用默认的 3 张青蛙拍立得
+    const mine = (this.opts.photos || []).slice(0, 10);
+    const imgs = mine.length ? mine.map(p => p.img) : await Promise.all([1, 2, 3].map(i => tryLoadImage('./dream/frog' + i)));
+    const looks = mine.length ? mine.map(p => ({ caption: shortCaption(p.note) })) : FROG_LOOKS;
+    // 时间轴按张数伸缩：≤3 张每张 3.7 秒；更多张则每张最短 2.6 秒。照片阶段变长/变短多少，后面的“重组成树、回归星空”就顺延/提前多少
+    this.nPol = looks.length;
+    this.each = this.nPol <= 3 ? T.photos.each : Math.max(2.6, T.photos.each * T.photos.count / this.nPol);
+    this.photoLen = this.nPol * this.each;
+    this.shift = this.photoLen - T.photos.count * T.photos.each;
+    looks.forEach((look, i) => {
       const tex = new THREE.CanvasTexture(polaroidCanvas(look, imgs[i])); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
       const m = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 5.1), new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0, color: new THREE.Color(0.58, 0.58, 0.58), depthWrite: false }));
       // 相纸背后的柔光
@@ -573,12 +586,16 @@ class Dream {
     this.uni.uFrom.value = STATE_SPACE; this.uni.uTo.value = STATE_SPACE; this.uni.uK.value = 1;
     this.polas.forEach(p => { p.visible = false; });
     this.seg = null;
+    window.dispatchEvent(new Event('dream-restart'));         // 通知主页面：从头开始（梦幻圣诞有自己的音乐时，从头播放）
   }
   setCaption(txt){ if (txt === this.capTxt) return; this.capTxt = txt; this.cap.classList.remove('show'); if (txt) setTimeout(() => { if (this.capTxt === txt){ this.cap.textContent = txt; this.cap.classList.add('show'); } }, 350); }
 
   tick(dt){
-    this.t += dt; const t = this.t, u = this.uni;
-    u.uTime.value = t; this.starUni.uTime.value = t;
+    this.t += dt; const raw = this.t, u = this.uni;
+    // raw = 真实经过的时间（用于连续的动画：闪烁、摇摆、镜头漂移）；t = 映射到原时间轴 T 上的时间（用于判断当前处在哪一段）
+    const pEnd = T.photos.at + this.photoLen;
+    const t = raw < pEnd ? Math.min(raw, T.toTree.at - 0.02) : raw - this.shift;
+    u.uTime.value = raw; this.starUni.uTime.value = raw;
     // ---- 当前形态段 ----
     const segs = [T.gather, T.toHeart, T.toTree, T.fade];
     let from = STATE_SPACE, to = STATE_SPACE, k = 1, label = '';
@@ -594,11 +611,11 @@ class Dream {
 
     // ---- 全局权重（决定旋转姿态 / 照片时亮度） ----
     const ks = sstep(k), w = [0, 0, 0]; w[from] += 1 - ks; w[to] += ks;
-    const photoPhase = t >= T.photos.at - 0.3 && t < T.toTree.at ? 1 : 0;
+    const photoPhase = raw >= T.photos.at - 0.3 && raw < pEnd ? 1 : 0;
     this.pp = (this.pp || 0) + (photoPhase - (this.pp || 0)) * (1 - Math.exp(-dt * 3.2));
     // 树态绕 Y 旋转；爱心态摆回正面并轻轻摇摆（保持立体感）；星空态缓慢自转
     this.spin += dt * (0.42 * w[0] + 0.05 * w[2]);
-    const wob = Math.sin(t * 0.7) * 0.42;
+    const wob = Math.sin(raw * 0.7) * 0.42;
     const front = Math.round(this.spin / TAU) * TAU + wob;
     this.group.rotation.y = this.spin * (1 - w[1]) + front * w[1];
     this.group.position.set(0, 0, -this.pp * 2.4);       // 拍照时爱心后退，给照片让位
@@ -606,24 +623,24 @@ class Dream {
     u.uHeart.value = 1;
     this.bloom.strength = 1.0 - this.pp * 0.4; this.bloom.threshold = 0.3 + this.pp * 0.38;
     // 相机轻微漂移，增强 3D 视差
-    this.camera.position.x = Math.sin(t * 0.25) * 0.8; this.camera.position.y = 1.2 + Math.sin(t * 0.19) * 0.3; this.camera.lookAt(0, 0.6, 0);
-    this.stars.rotation.y = Math.sin(t * 0.05) * 0.04;
+    this.camera.position.x = Math.sin(raw * 0.25) * 0.8; this.camera.position.y = 1.2 + Math.sin(raw * 0.19) * 0.3; this.camera.lookAt(0, 0.6, 0);
+    this.stars.rotation.y = Math.sin(raw * 0.05) * 0.04;
 
     // ---- 拍立得：依次弹出 / 切换 ----
     const ph = T.photos;
     this.polas.forEach((m, i) => {
-      const s0 = ph.at + i * ph.each, a = t - s0;                      // 本张开始后的时间
-      const inDur = 0.9, outDur = 0.7, hold = ph.each - 0.35;          // 下一张提前 0.35 秒开始弹出，视觉上衔接
+      const s0 = ph.at + i * this.each, a = raw - s0;                  // 本张开始后的时间（按真实时间；每张时长 this.each 随张数变化）
+      const inDur = 0.9, outDur = 0.7, hold = this.each - 0.35;        // 下一张提前 0.35 秒开始弹出，视觉上衔接
       let sc = 0, op = 0, ox = 0, oy = 0, rz = 0;
       if (a > 0 && a < hold + outDur){
         if (a < inDur){ const e = a / inDur, bk = 1 + 1.7 * Math.pow(e - 1, 3) + 0.7 * Math.pow(e - 1, 2); sc = bk; op = clamp(e * 2.2, 0, 1); }   // 回弹缩放（easeOutBack）
         else if (a < hold){ sc = 1; op = 1; }
         else { const e = (a - hold) / outDur; sc = 1 + e * 0.25; op = 1 - sstep(e); oy = e * 1.2; }
-        const side = (i - 1) * 0.55;                                   // 三张略错开：左、中、右
-        ox = side * 1.0; rz = [-0.10, 0.07, -0.05][i];
-        const floatY = Math.sin(t * 1.3 + i * 2) * 0.12;
+        const side = ((i % 3) - 1) * 0.55;                             // 每三张一组：略错开 左、中、右
+        ox = side * 1.0; rz = [-0.10, 0.07, -0.05][i % 3];
+        const floatY = Math.sin(raw * 1.3 + i * 2) * 0.12;
         m.position.set(ox, 0.3 + oy + floatY, 2.2 + (a < inDur ? (1 - a / inDur) * -2.5 : 0));
-        m.rotation.set(Math.sin(t * 0.8 + i) * 0.05, Math.sin(t * 0.6 + i * 1.7) * 0.10, rz + (a < inDur ? (1 - a / inDur) * 0.5 : 0));
+        m.rotation.set(Math.sin(raw * 0.8 + i) * 0.05, Math.sin(raw * 0.6 + i * 1.7) * 0.10, rz + (a < inDur ? (1 - a / inDur) * 0.5 : 0));
         m.scale.setScalar(Math.max(0.001, sc) * 1.3 * (isMobile && this.camera.aspect < 0.8 ? 0.82 : 1));
         m.material.opacity = op; m.userData.halo.material.opacity = op * 0.22; m.visible = true;
         if (!this.shown.has(i)){ this.shown.add(i); this.popBurst(); }
@@ -663,6 +680,7 @@ class Dream {
     this.composer.dispose?.(); this.renderer.dispose();
     this.root.classList.remove('on');
     document.body.classList.remove('dreaming');
+    window.dispatchEvent(new Event('dream-closed'));          // 通知主页面：已关闭（恢复首页音乐）
     setTimeout(() => this.root.remove(), 800);
   }
 }

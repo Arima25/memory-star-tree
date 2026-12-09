@@ -95,6 +95,16 @@
   .thumb button{position:absolute;right:2px;top:2px;width:22px;height:22px;line-height:18px;padding:0;border:1px solid var(--gold-soft);
     background:rgba(0,0,0,.75);color:var(--gold);cursor:pointer;font-size:15px}
   .thumb button:hover{background:var(--gold);color:#000}
+  /* 管理照片：每张缩略图左上角的“梦幻”开关；梦幻圣诞音乐一行 */
+  .mgrhint{margin:0;font-size:11px;line-height:1.7;letter-spacing:.08em;opacity:.7;text-align:left}
+  .thumb button.dm{position:absolute;left:2px;top:2px;right:auto;width:auto;height:auto;line-height:1.3;white-space:nowrap;   /* 覆盖 .thumb button（右上角“×”）的固定 22px 尺寸 */
+    font:inherit;font-size:10px;letter-spacing:.05em;padding:2px 6px;border:1px solid var(--gold-dim);
+    background:rgba(0,0,0,.75);color:var(--gold);cursor:pointer;opacity:.65}
+  .thumb button.dm.on{opacity:1;background:rgba(255,120,190,.28);border-color:#ff9fd0;color:#ffd9ee}
+  .dmrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;letter-spacing:.08em;text-align:left;border-top:1px solid var(--gold-dim);padding-top:10px}
+  .dmrow span{flex:1;min-width:150px}
+  .dmrow .btn{padding:6px 10px;font-size:12px}
+  .rpHint{font-size:13px;letter-spacing:.14em;color:#fff3c0;text-align:left}
   .empty{grid-column:1/-1;text-align:center;opacity:.5;font-size:13px;letter-spacing:.2em;align-self:center}
   .row{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
   #editor .body{display:flex;gap:14px;align-items:flex-start}
@@ -182,6 +192,7 @@
 <div id="gesture"><span id="gestureText">未检测到手势</span><span id="lamp"></span></div>
 <input id="file" type="file" accept="image/*" multiple hidden>
 <input id="audioFile" type="file" accept="audio/*" hidden>
+<input id="dmAudioFile" type="file" accept="audio/*" hidden>
 <div id="toast"></div>
 <div id="bigtip">回忆已藏好</div>
 <div id="caption"></div>
@@ -189,8 +200,14 @@
 <!-- 管理照片 -->
 <div id="manager" class="overlay hide">
   <div class="panel">
-    <h2>管理照片</h2>
+    <h2>管理照片 · 梦幻圣诞</h2>
+    <p class="mgrhint">点照片，写备注 / 换滤镜；点照片左上角的“梦幻”，选择哪些照片出现在“梦幻圣诞”里（一张都不选，就用默认的小青蛙）。</p>
     <div id="grid"></div>
+    <div class="dmrow">
+      <span id="dmMusicName">梦幻圣诞音乐：沿用首页音乐</span>
+      <button id="dmMusicBtn" class="btn">选择梦幻音乐</button>
+      <button id="dmMusicClear" class="btn" style="display:none">清除</button>
+    </div>
     <div class="row">
       <button id="clearAll" class="btn">清空全部</button>
       <button id="closeMgr" class="btn">关闭</button>
@@ -271,6 +288,7 @@
     <h2 id="endTitle"></h2>
     <div id="endLetter"></div>
     <div id="replyBox" hidden>
+      <div class="rpHint" id="rpHint">写几句话，回给 TA 吧 ✉</div>
       <textarea id="rpText" maxlength="800" placeholder="写几句话回给 TA…（最多 800 字）"></textarea>
       <div class="row"><button id="rpSend" class="btn">寄出回信</button></div>
     </div>
@@ -1139,7 +1157,8 @@ function addPhoto(srcCanvas, opts={}){
   const u = rnd(-1,1), th = rnd(0,Math.PI*2), rr = rnd(3.5,7), s = Math.sqrt(1-u*u);
   const photo = {
     id: photoSeq, slot: photoSeq++, mesh, pw, ph, src: srcCanvas, filter, note: (opts.note||'').slice(0,NOTE_MAX),
-    isDemo: !!opts.demo, full: opts.full || null, g: 0, thumb: makeThumb(framed),
+    // dream：是否出现在“梦幻圣诞”里（真实照片默认选中，示例照片默认不选）
+    isDemo: !!opts.demo, full: opts.full || null, dream: opts.dream ?? !opts.demo, g: 0, thumb: makeThumb(framed),
     scat: new THREE.Vector3(Math.cos(th)*s*rr, u*rr*0.8, Math.sin(th)*s*rr*0.8 - 1)
   };
   mesh.userData.photo = photo;
@@ -1413,6 +1432,7 @@ $('closeMgr').onclick = () => $('manager').classList.add('hide');
 $('manager').addEventListener('pointerdown', e => { if (e.target === $('manager')) $('manager').classList.add('hide'); });
 $('clearAll').onclick = () => { [...photos].forEach(p=>removePhoto(p.id)); renderManager(); toast('已清空所有照片'); };
 function renderManager(){
+  syncDreamMusicUi();
   const grid = $('grid'); grid.innerHTML = '';
   if (!photos.length){ grid.innerHTML = '<div class="empty">暂无照片，请点击“添加照片”</div>'; return; }
   for (const p of photos){
@@ -1422,7 +1442,10 @@ function renderManager(){
     const x = document.createElement('button'); x.textContent = '×'; x.title = '删除';
     x.onclick = ev => { ev.stopPropagation(); removePhoto(p.id); renderManager(); };
     d.onclick = () => openEditor(p);
-    d.appendChild(x); grid.appendChild(d);
+    const dm = document.createElement('button'); dm.title = '是否出现在“梦幻圣诞”里';
+    const paintDm = () => { dm.className = 'dm' + (p.dream ? ' on' : ''); dm.textContent = p.dream ? '梦幻 ✓' : '梦幻'; };
+    dm.onclick = ev => { ev.stopPropagation(); p.dream = !p.dream; paintDm(); }; paintDm();
+    d.appendChild(x); d.appendChild(dm); grid.appendChild(d);
   }
 }
 
@@ -1499,6 +1522,35 @@ $('audioFile').onchange = e => {
   Music.useFileUrl(URL.createObjectURL(f)); toast('已切换为：' + f.name.slice(0,30));
 };
 
+/* ---- 梦幻圣诞的专属音乐 ----
+ * 首页一首歌（上面的 Music）；作者可以另选一首歌给“梦幻圣诞”，没选就沿用首页音乐。
+ * dream.js 在开始 / 再看一遍 / 关闭时派发 dream-restart / dream-closed 事件，这里据此切换：
+ *   开始：暂停首页音乐（记住它是否在播）→ 从头播梦幻音乐；关闭：停掉梦幻音乐 → 恢复首页音乐。 */
+const DreamMusic = { file:null, url:null, audio:new Audio(), resumeMain:false };
+DreamMusic.audio.loop = true;
+function setDreamMusicUrl(url){ DreamMusic.url = url; if (url) DreamMusic.audio.src = url; else DreamMusic.audio.removeAttribute('src'); }
+function syncDreamMusicUi(){
+  $('dmMusicName').textContent = DreamMusic.file ? '梦幻圣诞音乐：' + DreamMusic.file.name.slice(0, 26) : '梦幻圣诞音乐：沿用首页音乐';
+  $('dmMusicClear').style.display = DreamMusic.file ? '' : 'none';
+}
+$('dmMusicBtn').onclick = () => $('dmAudioFile').click();
+$('dmAudioFile').onchange = e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  if (f.type && !f.type.startsWith('audio/')) return toast('请选择音频文件');
+  DreamMusic.file = f; setDreamMusicUrl(URL.createObjectURL(f)); syncDreamMusicUi();
+  toast('梦幻圣诞将使用：' + f.name.slice(0, 30));
+};
+$('dmMusicClear').onclick = () => { DreamMusic.file = null; setDreamMusicUrl(null); syncDreamMusicUi(); toast('梦幻圣诞改回沿用首页音乐'); };
+addEventListener('dream-restart', () => {
+  if (!DreamMusic.url) return;                                    // 没选梦幻音乐：首页音乐继续放
+  if (Music.playing){ DreamMusic.resumeMain = true; Music.stop(); }
+  DreamMusic.audio.currentTime = 0; DreamMusic.audio.play().catch(() => {});
+});
+addEventListener('dream-closed', () => {
+  DreamMusic.audio.pause();
+  if (DreamMusic.resumeMain){ DreamMusic.resumeMain = false; Music.start(); }
+});
+
 /* ---- 礼物：上传到 Supabase + 分享链接 ----
  * 链接格式：
  *   页面地址#g=<12位礼物编号>            → 发给收礼人
@@ -1520,6 +1572,7 @@ async function sbUpload(path, blob, contentType='image/jpeg'){
 }
 const sbPhotoUrl = (gid, i) => `${SB_URL}/storage/v1/object/public/gifts/${gid}/${i}.jpg`;
 const sbMusicUrl = gid => `${SB_URL}/storage/v1/object/public/gifts/${gid}/music`;
+const sbDreamMusicUrl = gid => `${SB_URL}/storage/v1/object/public/gifts/${gid}/dreammusic`;
 const rndStr = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); return [...a].map(v => 'abcdefghijklmnopqrstuvwxyz0123456789'[v % 36]).join(''); };
 const sha256hex = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map(b => b.toString(16).padStart(2,'0')).join('');
 const myGifts = () => { try { return JSON.parse(localStorage.getItem('myGifts') || '[]'); } catch(e){ return []; } };
@@ -1584,13 +1637,17 @@ async function createGift(){
       let blob; try { const im = await loadViaImg(url); blob = await canvasToBlob(compressToCanvas(im, im.naturalWidth, im.naturalHeight, res), 0.86); }
       finally { URL.revokeObjectURL(url); }
       await sbUpload(`${gid}/${i+1}.jpg`, blob);
-      items.push({ f: p.filter, n: p.note });
+      items.push({ f: p.filter, n: p.note, d: p.dream ? 1 : 0 });
     }
     if (Music.file){
       toast('正在上传自选音乐…', 60000);
       await sbUpload(`${gid}/music`, Music.file, Music.file.type || 'application/octet-stream');
     }
-    const data = { v:2, s:style, h: style === 'A' ? S.shapeTarget : 0, to, from, letter, unlock, p:items, music:!!Music.file };   // h：作者最后停在的形态（0 树 / 1 爱心）
+    if (DreamMusic.file){
+      toast('正在上传梦幻圣诞音乐…', 60000);
+      await sbUpload(`${gid}/dreammusic`, DreamMusic.file, DreamMusic.file.type || 'application/octet-stream');
+    }
+    const data = { v:2, s:style, h: style === 'A' ? S.shapeTarget : 0, to, from, letter, unlock, p:items, music:!!Music.file, dm:!!DreamMusic.file };   // dm：有梦幻圣诞专属音乐（p[i].d：该照片是否出现在梦幻圣诞里）   // h：作者最后停在的形态（0 树 / 1 爱心）
     const r = await fetch(`${SB_URL}/rest/v1/gifts`, { method:'POST', headers: sbHeaders({'Content-Type':'application/json', Prefer:'return=minimal'}),
       body: JSON.stringify({ id: gid, owner_hash: await sha256hex(okey), data }) });
     if (!r.ok) throw new Error('gift ' + r.status);
@@ -1651,7 +1708,10 @@ function showEnding(){
   const d = R.data;
   $('endTitle').textContent = d.from && d.to ? `${d.from} 写给 ${d.to}` : (d.to ? `写给 ${d.to}` : '一封信');
   $('endLetter').textContent = d.letter || '谢谢你，把这些回忆都看完了。';
-  $('replyBox').hidden = true; $('endReply').style.display = '';
+  // 信的下面直接邀请写回信（不用再点一下按钮）
+  $('replyBox').hidden = false; $('endReply').style.display = 'none';
+  $('rpHint').textContent = d.from ? `${d.from} 在等你的回信 ✉` : '写几句话，回给 TA 吧 ✉';
+  $('rpText').placeholder = d.from ? `给 ${d.from} 回一封信…（最多 ${REPLY_MAX} 字）` : '写几句话回给 TA…';
   setTimeout(() => $('ending').classList.remove('hide'), 1600);
 }
 $('endClose').onclick = () => $('ending').classList.add('hide');
@@ -1664,7 +1724,7 @@ $('rpSend').onclick = async () => {
   $('rpSend').disabled = true;
   try {
     const ok = await sbRpc('add_reply', { gid: R.id, msg });
-    if (ok){ toast('回信已寄出，TA 会在“回信”里看到', 4000); $('rpText').value = ''; $('replyBox').hidden = true; }
+    if (ok){ toast('回信已寄出，TA 会在“回信”里看到', 4000); $('rpText').value = ''; $('replyBox').hidden = true; $('endReply').style.display = ''; }   // 寄出后收起输入框，按钮回来（还能再写）
     else toast('寄出失败（每份礼物最多收 5 封回信）', 4000);
   } catch(e){ console.warn(e); toast('寄出失败，请检查网络后重试', 4000); }
   finally { $('rpSend').disabled = false; }
@@ -1673,8 +1733,8 @@ $('rpSend').onclick = async () => {
 let countdownTimer = null;
 function setupRecipientIntro(){
   const d = R.data;
-  $('introTitle').textContent = d.to ? `给 ${d.to}` : '给你的礼物';
-  $('introLine').textContent = '一份藏着回忆的礼物' + (d.from ? `\n来自 ${d.from}` : '');
+  $('introTitle').textContent = d.to ? `欢迎你，${d.to}` : '欢迎，你来了';                       // 欢迎语带上收礼人的名字
+  $('introLine').textContent = (d.from ? `${d.from} 为你藏好了一份回忆` : '一份藏着回忆的礼物') + '\n轻点“打开礼物”开始';
   $('introSub').textContent = '轻点照片，一张一张看；全部看完之后，还有一封信';
   $('startMouse').textContent = '打开礼物'; $('startMouse').style.opacity = 1;
   $('startCam').textContent = '用手势打开（需要摄像头）'; $('startCam').style.opacity = .7;
@@ -1714,19 +1774,22 @@ async function loadShared(){
       if (!im) return;
       const it = data.p[i] || {};
       addPhoto(compressToCanvas(im, im.naturalWidth, im.naturalHeight),
-        { filter: FILTERS[it.f] ? it.f : 'none', note: String(it.n || '').slice(0, NOTE_MAX) });
+        { filter: FILTERS[it.f] ? it.f : 'none', note: String(it.n || '').slice(0, NOTE_MAX), dream: it.d !== 0 });   // 旧礼物没有 d 字段：默认都参与梦幻圣诞
     });
     if (data.s === 'B') setStyle('B');                       // 树形与送礼人一致
     else if (data.h === 1){ S.shapeTarget = 1; S.shape = 1; S.shapeE = 1; }   // 送礼人把礼物停在爱心上：收礼人也看到爱心
     setStarName(String(data.to || ''));
     if (data.music === true) Music.useFileUrl(sbMusicUrl(R.id), false);
+    if (data.dm === true) setDreamMusicUrl(sbDreamMusicUrl(R.id));   // 送礼人给梦幻圣诞单独选了歌
     setupRecipientIntro();
     return photos.length > 0;
   } catch(e){ console.warn('礼物加载失败', e); toast('礼物加载失败，请检查网络后重试', 4000); return false; }
 }
 /* 梦幻圣诞：独立的 3D 粒子动画（dream.js，点击时才加载）；地址加 ?dream=1 可直接播放 */
 async function playDream(){
-  try { toast('正在铺开星空…', 1200); const m = await import('./dream.js'); await m.openDream(); }
+  try { toast('正在铺开星空…', 1200); const m = await import('./dream.js');
+    // 只带上在“管理照片”里选中了“梦幻”的照片（套上各自的滤镜）；一张都没选就让 dream.js 用默认的小青蛙
+    await m.openDream({ photos: photos.filter(p => p.dream).map(p => ({ img: applyFilter(p.src, p.filter), note: p.note })) }); }
   catch(e){ console.warn(e); toast('梦幻圣诞加载失败，请检查网络后重试', 3500); }
 }
 $('dreamBtn').onclick = playDream;
