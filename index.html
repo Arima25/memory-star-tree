@@ -1503,7 +1503,7 @@ function setIcePalette(s){
 const BLOOM_BY_STYLE = { A:[0.55,0.75,0.5], B:[0.85,0.35,0.5], L:[0.70,0.42,0.60], S:[0.85,0.33,0.55], F:[0.50,0.58,0.50] };
 
 /* “Merry Christmas” 手写体祝福语：螺旋树形专用。出现时从画面上方“掉”进来 —— 带透视的 3D 下落，落得略过头再轻轻回弹 */
-function showMerry(){ const el = $('merry'); el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); }
+function showMerry(){ /* 左上角手写体 Merry Christmas 已移除：底部常驻的 “MERRY CHRISTMAS” 标题取代了它 */ }
 function hideMerry(){ $('merry').classList.remove('on'); }
 
 /* ============ 4.7 深空背景：闪烁星尘 + 流星（移植自功能分支）============
