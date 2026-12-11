@@ -258,6 +258,7 @@
 <input id="file" type="file" accept="image/*" multiple hidden>
 <input id="audioFile" type="file" accept="audio/*" hidden>
 <input id="dmAudioFile" type="file" accept="audio/*" hidden>
+<input id="imAudioFile" type="file" accept="audio/*" hidden>
 <div id="toast"></div>
 <div id="bigtip">回忆已藏好</div>
 <div id="merry">Merry Christmas</div>
@@ -293,6 +294,11 @@
       <span id="dmMusicName">梦幻圣诞音乐：沿用首页音乐</span>
       <button id="dmMusicBtn" class="btn">选择梦幻音乐</button>
       <button id="dmMusicClear" class="btn" style="display:none">清除</button>
+    </div>
+    <div class="dmrow">
+      <span id="imMusicName">开场动画音乐：沿用首页音乐</span>
+      <button id="imMusicBtn" class="btn">选择开场音乐</button>
+      <button id="imMusicClear" class="btn" style="display:none">清除</button>
     </div>
     <div class="row">
       <button id="clearAll" class="btn">清空全部</button>
@@ -1820,13 +1826,13 @@ function introStart(){                                       // 返回 true = �
   S.shapeTarget = S.shape = S.shapeE = 0; S.roseTarget = S.rose = S.roseE = 0; S.pinkTarget = S.pink = S.pinkE = 0;
   S.target = 0; S.p = 0; const fx = introBuildFx(); fx.cross.visible = true; fx.sparks.visible = true;
   Intro.active = true; Intro.state = 'intro_dust'; Intro.t0 = performance.now(); Intro.t = 0; Intro.starK = 0; Intro.flat = 0.22;
-  document.body.classList.add('introing'); $('xmasTitle').classList.remove('show');
+  document.body.classList.add('introing'); $('xmasTitle').classList.remove('show'); introMusicStart();
   ornMesh.visible = false; photos.forEach(ph => { ph.mesh.material.transparent = true; ph.mesh.material.opacity = 0; ph.mesh.visible = false; });
   return true;
 }
 function introFinish(){
   if (!Intro.active) return;
-  Intro.active = false; Intro.state = 'main_ready'; Intro.starK = 1;
+  Intro.active = false; Intro.state = 'main_ready'; Intro.starK = 1; introMusicEnd();
   document.body.classList.remove('introing'); $('xmasTitle').classList.add('show');
   const fx = Intro.fx; if (fx){ fx.cross.visible = false; fx.rings.forEach(r => r.visible = false); fx.silver.visible = false; fx.sparks.visible = false; }
   photos.forEach(ph => { ph.mesh.visible = true; ph.mesh.material.opacity = 1; ph.mesh.material.transparent = false; });
@@ -2115,7 +2121,7 @@ $('closeMgr').onclick = () => $('manager').classList.add('hide');
 $('manager').addEventListener('pointerdown', e => { if (e.target === $('manager')) $('manager').classList.add('hide'); });
 $('clearAll').onclick = () => { [...photos].forEach(p=>removePhoto(p.id)); renderManager(); toast('已清空所有照片'); };
 function renderManager(){
-  syncDreamMusicUi();
+  syncDreamMusicUi(); syncIntroMusicUi();
   const grid = $('grid'); grid.innerHTML = '';
   if (!photos.length){ grid.innerHTML = '<div class="empty">暂无照片，请点击“添加照片”</div>'; return; }
   for (const p of photos){
@@ -2224,6 +2230,32 @@ $('dmAudioFile').onchange = e => {
   toast('梦幻圣诞将使用：' + f.name.slice(0, 30));
 };
 $('dmMusicClear').onclick = () => { DreamMusic.file = null; setDreamMusicUrl(null); syncDreamMusicUi(); toast('梦幻圣诞改回沿用首页音乐'); };
+/* 【新增】开场动画专属音乐：开场开始时暂停首页音乐、从头播放这首歌；开场结束后淡出，再恢复首页音乐。
+ * 作者在“管理照片”里选歌；送礼时上传为 gifts/<编号>/intromusic，数据里 im:true。没选就沿用首页音乐。 */
+const IntroMusic = { file:null, url:null, audio:new Audio(), resumeMain:false, fade:null };
+function setIntroMusicUrl(url){ IntroMusic.url = url; if (url) IntroMusic.audio.src = url; else IntroMusic.audio.removeAttribute('src'); }
+function syncIntroMusicUi(){
+  $('imMusicName').textContent = IntroMusic.file ? '开场动画音乐：' + IntroMusic.file.name.slice(0, 26) : '开场动画音乐：沿用首页音乐';
+  $('imMusicClear').style.display = IntroMusic.file ? '' : 'none';
+}
+$('imMusicBtn').onclick = () => $('imAudioFile').click();
+$('imAudioFile').onchange = e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  if (f.type && !f.type.startsWith('audio/')) return toast('请选择音频文件');
+  IntroMusic.file = f; setIntroMusicUrl(URL.createObjectURL(f)); syncIntroMusicUi(); toast('开场动画将使用：' + f.name.slice(0, 30));
+};
+$('imMusicClear').onclick = () => { IntroMusic.file = null; setIntroMusicUrl(null); syncIntroMusicUi(); toast('开场动画改回沿用首页音乐'); };
+function introMusicStart(){
+  if (!IntroMusic.url) return;
+  clearInterval(IntroMusic.fade); IntroMusic.resumeMain = Music.playing; if (Music.playing) Music.stop();
+  const a = IntroMusic.audio; a.loop = false; a.volume = 1; a.currentTime = 0; a.play().catch(() => {});
+}
+function introMusicEnd(){                                  // 开场结束：用 2 秒淡出，然后把首页音乐接上
+  if (!IntroMusic.url) return;
+  const a = IntroMusic.audio; clearInterval(IntroMusic.fade);
+  IntroMusic.fade = setInterval(() => { a.volume = Math.max(0, a.volume - 0.05);
+    if (a.volume <= 0){ clearInterval(IntroMusic.fade); a.pause(); a.volume = 1; if (IntroMusic.resumeMain) Music.start(); IntroMusic.resumeMain = false; } }, 100);
+}
 addEventListener('dream-restart', () => {
   if (!DreamMusic.url) return;                                    // 没选梦幻音乐：首页音乐继续放
   if (Music.playing){ DreamMusic.resumeMain = true; Music.stop(); }
@@ -2434,6 +2466,10 @@ async function createGift(){
       await sbUpload(`${gid}/dreammusic`, DreamMusic.file, DreamMusic.file.type || 'application/octet-stream');
     }
     // 【新增】礼物盒：逐层上传文件，文字层直接写进数据
+    if (IntroMusic.file){
+      toast('正在上传开场动画音乐…', 60000);
+      await sbUpload(`${gid}/intromusic`, IntroMusic.file, IntroMusic.file.type || 'application/octet-stream');
+    }
     const gdata = []; let hasBox = false;
     for (let i = 0; i < boxGifts.length; i++){
       const out = [];
@@ -2446,7 +2482,7 @@ async function createGift(){
       }
       if (out.length) hasBox = true; gdata.push(out);
     }
-    const data = { v:2, s:hasBox ? 'A' : style, h: hasBox ? 0 : (style === 'A' ? (S.pinkTarget ? 3 : S.roseTarget ? 2 : S.shapeTarget) : 0), to, from, letter, unlock, rs: roseStyle, p:items, ...(hasBox ? { g: gdata } : {}), music:!!Music.file, dm:!!DreamMusic.file };   // dm：有梦幻圣诞专属音乐（p[i].d：该照片是否出现在梦幻圣诞里）   // h：作者最后停在的形态（0 树 / 1 爱心 / 2 玫瑰 / 3 粉色爱心树）
+    const data = { v:2, s:hasBox ? 'A' : style, h: hasBox ? 0 : (style === 'A' ? (S.pinkTarget ? 3 : S.roseTarget ? 2 : S.shapeTarget) : 0), to, from, letter, unlock, rs: roseStyle, p:items, ...(hasBox ? { g: gdata } : {}), music:!!Music.file, dm:!!DreamMusic.file, im:!!IntroMusic.file };   // dm：有梦幻圣诞专属音乐（p[i].d：该照片是否出现在梦幻圣诞里）   // h：作者最后停在的形态（0 树 / 1 爱心 / 2 玫瑰 / 3 粉色爱心树）
     const r = await fetch(`${SB_URL}/rest/v1/gifts`, { method:'POST', headers: sbHeaders({'Content-Type':'application/json', Prefer:'return=minimal'}),
       body: JSON.stringify({ id: gid, owner_hash: await sha256hex(okey), data }) });
     if (!r.ok) throw new Error('gift ' + r.status);
@@ -2585,6 +2621,7 @@ async function loadShared(){
     }
     setStarName(String(data.to || ''));
     if (data.music === true) Music.useFileUrl(sbMusicUrl(R.id), false);
+    if (data.im === true) setIntroMusicUrl(`${SB_URL}/storage/v1/object/public/gifts/${R.id}/intromusic`);   // 【新增】开场动画专属音乐
     if (data.dm === true) setDreamMusicUrl(sbDreamMusicUrl(R.id));   // 送礼人给梦幻圣诞单独选了歌
     setupRecipientIntro();
     return photos.length > 0;
