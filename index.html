@@ -1524,8 +1524,8 @@ const SPACE_VERT = /* glsl */`
     gl_PointSize = clamp((0.35 + aPh*0.9) * uPx * 0.0042 * (0.5 + vA*0.8), 1.0, 4.0);
   }`;
 const SPACE_FRAG = /* glsl */`
-  uniform sampler2D uMap; varying float vA;
-  void main(){ float a = texture2D(uMap, gl_PointCoord).a; gl_FragColor = vec4(vec3(0.92,0.95,1.0) * vA * 0.55, a * vA); }`;
+  uniform sampler2D uMap; uniform vec3 uDust; varying float vA;
+  void main(){ float a = texture2D(uMap, gl_PointCoord).a; gl_FragColor = vec4(uDust * vA * 0.55, a * vA); }`;
 const space = { dust:null, meteors:[], met:null, MET:3, TRAIL:24 };
 function buildSpace(){
   const SN = isMobile ? 420 : 900, sp = new Float32Array(SN*3), sph = new Float32Array(SN);
@@ -1534,7 +1534,7 @@ function buildSpace(){
     sp[i*3] = Math.cos(th)*sq*r*1.3; sp[i*3+1] = u*r*0.85; sp[i*3+2] = -Math.abs(Math.sin(th)*sq*r) - 6; sph[i] = Math.random();
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(sp,3)); g.setAttribute('aPh', new THREE.BufferAttribute(sph,1));
-  space.uni = { uTime:{value:0}, uPx:uniB.uPx, uMap:{value:glowTex} };
+  space.uni = { uTime:{value:0}, uPx:uniB.uPx, uMap:{value:glowTex}, uDust:{value:new THREE.Vector3(0.92,0.95,1.0)} };
   space.dust = new THREE.Points(g, new THREE.ShaderMaterial({ vertexShader:SPACE_VERT, fragmentShader:SPACE_FRAG, uniforms:space.uni,
     transparent:true, depthWrite:false, blending:THREE.AdditiveBlending, fog:false }));
   space.dust.frustumCulled = false; scene.add(space.dust);
@@ -1890,6 +1890,44 @@ function introTick(){
 }
 function introPost(){ if (Intro.active) treeGroup.scale.y = S.scale * Intro.flat; }    // 放在缩放之后：把树压扁成银河盘
 
+/* ============ 【新增】每个形态自己的“夜空”：背景底色 + 背后一团柔光 + 星尘颜色，形态切换 / 轮播时平滑渐变 ============
+ * 底色都压得很暗（近乎纯黑），只带一点色相；背后的光晕是一张很淡的加色径向光斑。想调：改 BACKDROPS 里每一项的 bg / glow / gl / dust。
+ *   bg=底色  glow=背后光晕颜色  gl=光晕强度  dust=星尘颜色 */
+const BACKDROPS = {
+  tree:  { bg:[0.045,0.012,0.008], glow:[1.0,0.55,0.20], gl:0.10, dust:[1.0,0.93,0.80] },
+  B:     { bg:[0.004,0.016,0.048], glow:[0.40,0.70,1.00], gl:0.10, dust:[0.75,0.90,1.00] },
+  L:     { bg:[0.030,0.025,0.018], glow:[1.00,0.80,0.40], gl:0.08, dust:[1.00,0.88,0.60] },
+  S:     { bg:[0.020,0.008,0.050], glow:[0.70,0.40,1.00], gl:0.10, dust:[0.90,0.80,1.00] },
+  heart: { bg:[0.060,0.005,0.020], glow:[1.00,0.25,0.45], gl:0.12, dust:[1.00,0.80,0.88] },
+  pink:  { bg:[0.040,0.010,0.040], glow:[1.00,0.45,0.80], gl:0.11, dust:[1.00,0.85,0.95] },
+  F:     { bg:[0.040,0.012,0.020], glow:[1.00,0.50,0.60], gl:0.09, dust:[1.00,0.88,0.90] },
+  rose:  [                                                   // 玫瑰：跟着所选配色（红 / 粉 / 金 / 蓝）走
+    { bg:[0.050,0.004,0.012], glow:[1.00,0.10,0.22], gl:0.12, dust:[1.00,0.82,0.85] },
+    { bg:[0.050,0.012,0.030], glow:[1.00,0.50,0.70], gl:0.12, dust:[1.00,0.88,0.94] },
+    { bg:[0.040,0.025,0.004], glow:[1.00,0.75,0.25], gl:0.11, dust:[1.00,0.92,0.70] },
+    { bg:[0.004,0.012,0.060], glow:[0.30,0.50,1.00], gl:0.12, dust:[0.80,0.88,1.00] } ],
+  intro: { bg:[0,0,0], glow:[1,0.8,0.5], gl:0.0, dust:[0.92,0.95,1.0] }   // 开场动画：纯黑
+};
+const backdrop = { cur:{ bg:[0,0,0], glow:[1,1,1], gl:0, dust:[0.92,0.95,1.0] }, sprite:null };
+backdrop.sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map:glowTex, color:0xffffff, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending, opacity:0, fog:false }));
+backdrop.sprite.position.set(0, -0.3, -16); backdrop.sprite.scale.set(46, 40, 1); backdrop.sprite.renderOrder = -2; scene.add(backdrop.sprite);
+function backdropKey(){
+  if (Intro.active) return BACKDROPS.intro;
+  if (style !== 'A') return BACKDROPS[style] || BACKDROPS.tree;
+  if (S.pinkTarget) return BACKDROPS.pink;
+  if (S.roseTarget) return BACKDROPS.rose[roseStyle] || BACKDROPS.rose[0];
+  if (S.shapeTarget) return BACKDROPS.heart;
+  return BACKDROPS.tree;
+}
+function updateBackdrop(dt){
+  const T = backdropKey(), C = backdrop.cur, k = 1 - Math.exp(-dt*1.8);        // 约 1.5 秒追上目标
+  for (const key of ['bg', 'glow', 'dust']) for (let i=0;i<3;i++) C[key][i] += (T[key][i] - C[key][i])*k;
+  C.gl += (T.gl - C.gl)*k;
+  scene.background.setRGB(C.bg[0], C.bg[1], C.bg[2]); scene.fog.color.setRGB(C.bg[0], C.bg[1], C.bg[2]);
+  backdrop.sprite.material.color.setRGB(C.glow[0], C.glow[1], C.glow[2]); backdrop.sprite.material.opacity = C.gl*0.65;
+  space.uni.uDust.value.set(C.dust[0], C.dust[1], C.dust[2]);
+}
+
 /* ============ 6. 帧循环 ============ */
 const tmpV = new THREE.Vector3(), tmpF = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), tmpQ2 = new THREE.Quaternion();
 const AXIS_Y = new THREE.Vector3(0,1,0);
@@ -2021,7 +2059,7 @@ function frame(){
   if (styleB) styleB.aurora.material.uniforms.uAmt.value += ((style==='B' ? 1 : 0) - styleB.aurora.material.uniforms.uAmt.value) * (1 - Math.exp(-dt*1.5));
   if (S.p !== lastP || S.p < 1 || S.shapeE !== lastShape || rp !== lastRP){ updateOrnaments(S.p); lastP = S.p; lastShape = S.shapeE; lastRP = rp; }
 
-  updateSnow(dt, t); updateBackground(dt); updateSpace(dt, t); updateCarousel(dt); updateBoxes(t);
+  updateSnow(dt, t); updateBackground(dt); updateSpace(dt, t); updateBackdrop(dt); updateCarousel(dt); updateBoxes(t);
   // 有名字时：抵消树的自转（星星是树的子节点），只在正面左右小幅摆动，保证名字始终朝向观众
   star.rotation.y = starName ? Math.sin(t*0.7)*0.4 - treeGroup.rotation.y : star.rotation.y + dt*1.3;
   star.scale.setScalar(Math.max(0.001, (0.55 + 0.45*e) * (1 + Math.sin(t*3)*0.06) * (1 - Math.max(S.shapeE, rp)) * (Intro.active ? Intro.starK : 1)));   // 变成爱心 / 玫瑰 / 粉色树后树顶星星淡出
