@@ -361,6 +361,12 @@
           <option value="1440">1440（最清晰，文件更大）</option>
         </select>
       </label>
+      <div id="shFormsBox"><div style="font-size:13px;margin-bottom:6px">收礼人能切换到的形态（取消勾选 = 对方看不到；圣诞树一定保留）</div>
+        <div id="shForms" style="display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12px">
+          <label class="inline"><input type="checkbox" data-f="heart" checked> 爱心</label><label class="inline"><input type="checkbox" data-f="rose" checked> 粒子玫瑰</label>
+          <label class="inline"><input type="checkbox" data-f="pink" checked> 粉色爱心树</label><label class="inline"><input type="checkbox" data-f="berry" checked> 粒子草莓</label>
+          <label class="inline"><input type="checkbox" data-f="bouquet" checked> 花束</label></div>
+        <div class="chips" style="margin-top:6px"><button type="button" class="btn" id="shFriend">朋友版（只留圣诞树和花束）</button><button type="button" class="btn" id="shAllForms">全选</button></div></div>
       <p style="margin:0;opacity:.65;font-size:12px;line-height:1.8">已上传的自选音乐会随礼物发送；没有自选音乐时使用默认曲目。</p>
       <label class="inline"><input type="checkbox" id="shLock"> 设置解锁时间（到时间才能打开，不勾选则随时可看）</label>
       <input type="datetime-local" id="shLockAt" style="display:none">
@@ -1660,7 +1666,7 @@ function updateCarousel(dt){
 function carouselUserTouched(){ if (!car.auto){ car.pause = CAROUSEL_RESUME; car.t = 0; } }
 
 /* 收礼人状态：on=是否在看别人的礼物，seen=已看过的照片 id，done=是否已触发结局 */
-const R = { on:false, id:"", data:null, seen:new Set(), done:false };
+const R = { on:false, forms:null, id:"", data:null, seen:new Set(), done:false };
 
 /* ============ 5. 照片系统 ============
  * 每张照片：src(压缩后的原图 canvas) → 滤镜 → 金边 → CanvasTexture → 平面网格
@@ -2176,7 +2182,12 @@ function userFormTree(){
 function userScatter(){ S.target = 0; grabbed = null; }
 /* 形态：握拳 = 圣诞树+礼物盒；比心 = 爱心。爱心用的是“星光”树形的那批粒子，
  * 所以如果当前是冰晶树形，先切回星光再变形（切换本身会先炸开再聚合，约 0.8 秒）。 */
+/* 【新增】形态白名单：送礼人在分享面板里勾选收礼人能切到的形态（朋友版可去掉爱心 / 玫瑰 / 粉色树 / 草莓）。R.forms = null 表示全部可用；圣诞树永远可用 */
+const FORM_KEYS = ['heart', 'rose', 'pink', 'berry', 'bouquet'];
+const formOk = f => !(R.on && R.forms) || f === 'tree' || R.forms.has(f);
+function curFormKey(){ if (style === 'F') return 'bouquet'; if (style === 'A'){ if (S.berryTarget) return 'berry'; if (S.pinkTarget) return 'pink'; if (S.roseTarget) return 'rose'; if (S.shapeTarget) return 'heart'; } return 'tree'; }
 function toForm(f){
+  if (!formOk(f)) return;                                        // 送礼人没开放这个形态
   carouselUserTouched();                                         // f：'tree' 圣诞树+礼物盒 | 'heart' 爱心 | 'bouquet' 纸艺花束 | 'rose' 【新增】粒子玫瑰 | 'pink' 【新增】粉色螺旋爱心树
   const want = f === 'bouquet' ? 'F' : 'A';                  // 花束是另一套粒子（F）；爱心 / 玫瑰 / 粉色树 / 礼物盒 都是“星光”树形那批粒子（A）
   const go = () => { S.shapeTarget = f === 'heart' ? 1 : 0; S.roseTarget = f === 'rose' ? 1 : 0; S.pinkTarget = f === 'pink' ? 1 : 0; S.berryTarget = f === 'berry' ? 1 : 0; userFormTree(); };
@@ -2186,13 +2197,10 @@ function toForm(f){
   } else go();
 }
 function userHeart(){ toForm('heart'); }
-function toggleShape(){                                      // 按钮 / H 键：圣诞树 → 爱心 → 花束 → 粒子玫瑰 → 粉色爱心树 → 圣诞树（没有摄像头、手机上也能用）
-  if (style === 'F') toForm('rose');
-  else if (style === 'A' && S.berryTarget) toForm('tree');
-  else if (style === 'A' && S.pinkTarget) toForm('berry');
-  else if (style === 'A' && S.roseTarget) toForm('pink');
-  else if (style === 'A' && S.shapeTarget) toForm('bouquet');
-  else toForm('heart');
+function toggleShape(){                                      // 按钮 / H 键：圣诞树 → 爱心 → 花束 → 粒子玫瑰 → 粉色爱心树 → 草莓 → 圣诞树（跳过送礼人没开放的形态）
+  const order = ['tree', 'heart', 'bouquet', 'rose', 'pink', 'berry'];
+  let i = order.indexOf(curFormKey());
+  for (let n = 0; n < order.length; n++){ i = (i + 1) % order.length; if (formOk(order[i])){ toForm(order[i]); return; } }
 }
 
 /* 全屏 */
@@ -2448,6 +2456,8 @@ function bxRender(){
 }
 function openBoxEditor(i){ if (typeof i === 'number') bxCur = i; bxRender(); $('boxEditor').classList.remove('hide'); }
 $('boxBtn').onclick = () => openBoxEditor();
+$('shFriend').onclick = () => document.querySelectorAll('#shForms input').forEach(x => { x.checked = x.dataset.f === 'bouquet'; });   // 【新增】朋友版：只留圣诞树和花束
+$('shAllForms').onclick = () => document.querySelectorAll('#shForms input').forEach(x => { x.checked = true; });
 $('bxDone').onclick = () => $('boxEditor').classList.add('hide');
 $('bxPreview').onclick = () => { $('boxEditor').classList.add('hide'); if (!boxGifts[bxCur].length) return toast('这个盒子还是空的'); playBox(bxCur); };
 $('bxAdd').onclick = () => {
@@ -2574,6 +2584,7 @@ async function createGift(){
       toast('正在上传开场动画音乐…', 60000);
       await sbUpload(`${gid}/intromusic`, IntroMusic.file, IntroMusic.file.type || 'application/octet-stream');
     }
+    const cfOn = [...document.querySelectorAll('#shForms input:checked')].map(x => x.dataset.f), cfList = cfOn.length < FORM_KEYS.length ? cfOn : null;   // 【新增】全选 = 不限制
     const gdata = []; let hasBox = false;
     for (let i = 0; i < boxGifts.length; i++){
       const out = [];
@@ -2587,7 +2598,7 @@ async function createGift(){
       }
       if (out.length) hasBox = true; gdata.push(out);
     }
-    const data = { v:2, s:hasBox ? 'A' : style, h: hasBox ? 0 : (style === 'A' ? (S.berryTarget ? 4 : S.pinkTarget ? 3 : S.roseTarget ? 2 : S.shapeTarget) : 0), to, from, letter, unlock, rs: roseStyle, p:items, ...(hasBox ? { g: gdata } : {}), music:!!Music.file, dm:!!DreamMusic.file, im:!!IntroMusic.file };   // dm：有梦幻圣诞专属音乐（p[i].d：该照片是否出现在梦幻圣诞里）   // h：作者最后停在的形态（0 树 / 1 爱心 / 2 玫瑰 / 3 粉色爱心树）
+    const data = { v:2, s:hasBox ? 'A' : style, h: hasBox ? 0 : (style === 'A' ? (S.berryTarget ? 4 : S.pinkTarget ? 3 : S.roseTarget ? 2 : S.shapeTarget) : 0), to, from, letter, unlock, rs: roseStyle, p:items, ...(hasBox ? { g: gdata } : {}), music:!!Music.file, dm:!!DreamMusic.file, im:!!IntroMusic.file, ...(cfList ? { cf: cfList } : {}) };   // dm：有梦幻圣诞专属音乐（p[i].d：该照片是否出现在梦幻圣诞里）   // h：作者最后停在的形态（0 树 / 1 爱心 / 2 玫瑰 / 3 粉色爱心树）
     const r = await fetch(`${SB_URL}/rest/v1/gifts`, { method:'POST', headers: sbHeaders({'Content-Type':'application/json', Prefer:'return=minimal'}),
       body: JSON.stringify({ id: gid, owner_hash: await sha256hex(okey), data }) });
     if (!r.ok) throw new Error('gift ' + r.status);
@@ -2716,11 +2727,13 @@ async function loadShared(){
       addPhoto(compressToCanvas(im, im.naturalWidth, im.naturalHeight),
         { filter: FILTERS[it.f] ? it.f : 'none', note: String(it.n || '').slice(0, NOTE_MAX), dream: it.d !== 0 });   // 旧礼物没有 d 字段：默认都参与梦幻圣诞
     });
-    if (['B', 'L', 'S', 'F'].includes(data.s)) setStyle(data.s);   // 树形 / 形态与送礼人一致
-    else if (data.h === 1){ S.shapeTarget = 1; S.shape = 1; S.shapeE = 1; }
-    else if (data.h === 2){ if (typeof data.rs === 'number' && ROSE_STYLES[data.rs]) setRoseStyle(data.rs); S.roseTarget = 1; S.rose = 1; S.roseE = 1; }       // 【新增】玫瑰
-    else if (data.h === 4){ S.berryTarget = 1; S.berry = 1; S.berryE = 1; }       // 【新增】粒子草莓
-    else if (data.h === 3){ S.pinkTarget = 1; S.pink = 1; S.pinkE = 1; }       // 【新增】粉色爱心树   // 送礼人把礼物停在爱心上：收礼人也看到爱心
+    R.forms = Array.isArray(data.cf) ? new Set(data.cf.filter(f => FORM_KEYS.includes(f))) : null;   // 【新增】送礼人开放的形态
+    const okF = f => !R.forms || R.forms.has(f);
+    if (['B', 'L', 'S', 'F'].includes(data.s) && (data.s !== 'F' || okF('bouquet'))) setStyle(data.s);   // 树形 / 形态与送礼人一致
+    else if (data.h === 1 && okF('heart')){ S.shapeTarget = 1; S.shape = 1; S.shapeE = 1; }
+    else if (data.h === 2 && okF('rose')){ if (typeof data.rs === 'number' && ROSE_STYLES[data.rs]) setRoseStyle(data.rs); S.roseTarget = 1; S.rose = 1; S.roseE = 1; }       // 【新增】玫瑰
+    else if (data.h === 4 && okF('berry')){ S.berryTarget = 1; S.berry = 1; S.berryE = 1; }       // 【新增】粒子草莓
+    else if (data.h === 3 && okF('pink')){ S.pinkTarget = 1; S.pink = 1; S.pinkE = 1; }       // 【新增】粉色爱心树   // 送礼人把礼物停在爱心上：收礼人也看到爱心
     if (Array.isArray(data.g)){                              // 【新增】礼物盒里的礼物
       R.boxes = data.g.slice(0, BOXES.length).map((layers, i) => !Array.isArray(layers) ? [] : layers.slice(0, BX_MAX_LAYERS).map((L, j) => ({
         t: BX_TYPE_NAME[L && L.t] ? L.t : 'text', text: String((L && L.c) || '').slice(0, BX_TEXT_MAX), url: `${SB_URL}/storage/v1/object/public/gifts/${R.id}/b${i}_${j}` })));
