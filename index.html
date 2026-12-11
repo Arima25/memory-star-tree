@@ -49,6 +49,25 @@
   #bxClose{position:absolute;right:16px;top:calc(14px + env(safe-area-inset-top));z-index:3;padding:6px 12px}
   #bxStage.pop{animation:bxpop .7s cubic-bezier(.2,1.3,.4,1)}
   @keyframes bxpop{from{opacity:0;transform:scale(.6)}to{opacity:1;transform:scale(1)}}
+
+  /* 【新增】网站开场动画序列：开场期间隐藏原有 UI，结束后淡入；两行题词 + 常驻主标题 */
+  #status,#tools,#fs,#gesture{transition:opacity 2.6s ease}
+  body.introing #status,body.introing #tools,body.introing #fs,body.introing #gesture,body.introing #progress,body.introing #merry{opacity:0 !important;pointer-events:none !important}
+  #introFx{position:fixed;inset:0;z-index:5;pointer-events:none;display:none}
+  body.introing #introFx{display:block}
+  #introShield{position:fixed;inset:0;z-index:4;display:none}
+  body.introing #introShield{display:block}
+  #introFx .ifx{position:absolute;left:50%;width:90vw;text-align:center;color:#FFD9A0;font-family:var(--font);letter-spacing:.34em;font-weight:300;
+    font-size:clamp(17px,2.9vw,28px);text-shadow:0 0 14px rgba(255,200,120,.55),0 0 38px rgba(255,170,80,.25);opacity:0;will-change:transform,opacity}
+  #introFx .l1{bottom:25%} #introFx .l2{bottom:19%}
+  #introSkip{position:fixed;right:calc(18px + env(safe-area-inset-right));bottom:calc(18px + env(safe-area-inset-bottom));z-index:6;display:none;padding:6px 14px;font-size:12px;opacity:.55}
+  body.introing #introSkip{display:block}
+  #xmasTitle{position:fixed;left:50%;bottom:calc(70px + env(safe-area-inset-bottom));transform:translate(-50%,12px);z-index:3;pointer-events:none;white-space:nowrap;
+    font-family:var(--font);font-weight:300;text-transform:uppercase;letter-spacing:.42em;font-size:clamp(20px,3.6vw,36px);color:#FFD9A0;
+    text-shadow:0 0 16px rgba(255,200,120,.6),0 0 46px rgba(255,170,80,.3);opacity:0;transition:opacity 1.6s ease,transform 1.6s ease}
+  #xmasTitle.show{opacity:1;transform:translate(-50%,0)}
+  #caption.show ~ #xmasTitle.show{opacity:0}
+  @media (max-width:640px){#xmasTitle{bottom:calc(116px + env(safe-area-inset-bottom));font-size:20px;letter-spacing:.3em}}   /* 手机：底部按钮更高，主标题抬到按钮上方 */
 </style>
 
 <style>
@@ -243,6 +262,11 @@
 <div id="bigtip">回忆已藏好</div>
 <div id="merry">Merry Christmas</div>
 <div id="caption"></div>
+<div id="xmasTitle">Merry Christmas</div>
+<!-- 【新增】网站开场动画：两行题词 + 点击屏蔽层 + 跳过按钮 -->
+<div id="introShield"></div>
+<div id="introFx"><div class="ifx l1">我不懂代码的浪漫</div><div class="ifx l2">但我懂让星光为你落下</div></div>
+<button id="introSkip" class="btn">跳过 ›</button>
 
 <!-- 【新增】礼物盒：作者给树下的礼物盒放礼物（每个盒子可以有多层：先放视频 / 图片 / 声音 / 文字，最后一层才是“真正的礼物”） -->
 <div id="boxEditor" class="overlay hide">
@@ -1566,7 +1590,7 @@ function carouselIndex(){                                    // 当前画面对�
   return S.shapeTarget ? 1 : S.roseTarget ? 3 : S.pinkTarget ? 4 : 2;
 }
 function carouselPaused(){
-  return R.on || switching || document.body.classList.contains('dreaming') || !!document.querySelector('.overlay:not(.hide)');
+  return R.on || Intro.active || switching || document.body.classList.contains('dreaming') || !!document.querySelector('.overlay:not(.hide)');
 }
 function updateCarousel(dt){
   if (carouselPaused()){ car.t = 0; return; }
@@ -1752,6 +1776,115 @@ function pickPhoto(clientX, clientY){
   return hit ? hit.object.userData.photo : null;
 }
 
+/* ============ 【新增】网站开场动画序列 ============
+ * 状态机：intro_dust(0-2s) → intro_glow(2-5s) → intro_gather(5-9s) → main_ready(9s 起，UI 淡入，约 12s 完全恢复)。
+ * 全部用现有粒子池 + three.js 小道具 + DOM 文字实时渲染，不用任何视频：
+ *   星尘：粒子池保持“散开”状态，整体压扁成一张缓缓旋转的银河盘，镜头从高处俯视；
+ *   星芒：画面中心的十字星光 → 扩散成环形光带，带出金色星点；
+ *   汇聚：粒子螺旋收拢成树，同时镜头放平、银河盘“立”起来；树顶星芒亮起，树底浮现银色星轨；
+ *   然后原有按钮 / 手势提示 / 照片淡入，“Merry Christmas”留在画面底部。
+ * 只在收礼人点“打开礼物”后播放（作者想预览：地址加 ?intro=1；不想看：?intro=0）。 */
+const Intro = { state:'off', active:false, t:0, t0:0, saved:null, starK:1, fx:null, flat:1 };
+const INTRO_END = 12, INTRO_UI_AT = 9;
+function introMakeTex(kind){                                 // 小画布纹理：'cross' 十字星光 / 'ring' 柔和光环
+  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
+  if (kind === 'cross'){
+    const rg = g.createRadialGradient(128,128,0,128,128,128); rg.addColorStop(0,'rgba(255,255,255,1)'); rg.addColorStop(.12,'rgba(255,236,200,.55)'); rg.addColorStop(.4,'rgba(255,210,150,.12)'); rg.addColorStop(1,'rgba(255,200,140,0)');
+    g.fillStyle = rg; g.fillRect(0,0,256,256);
+    for (const [x,y,w,h] of [[0,126,256,4],[126,0,4,256]]){ const lg = g.createLinearGradient(x,y,x+w,y+h); lg.addColorStop(0,'rgba(255,240,210,0)'); lg.addColorStop(.5,'rgba(255,245,225,.95)'); lg.addColorStop(1,'rgba(255,240,210,0)'); g.fillStyle = lg; g.fillRect(x,y,w,h); }
+  } else {
+    const rg = g.createRadialGradient(128,128,0,128,128,128); rg.addColorStop(0,'rgba(255,225,170,0)'); rg.addColorStop(.66,'rgba(255,225,170,0)'); rg.addColorStop(.86,'rgba(255,232,190,.95)'); rg.addColorStop(1,'rgba(255,225,170,0)');
+    g.fillStyle = rg; g.fillRect(0,0,256,256);
+  }
+  return new THREE.CanvasTexture(c);
+}
+function introBuildFx(){
+  if (Intro.fx) return Intro.fx;
+  const crossSp = new THREE.Sprite(new THREE.SpriteMaterial({ map:introMakeTex('cross'), transparent:true, depthWrite:false, blending:THREE.AdditiveBlending, opacity:0 }));
+  crossSp.position.set(0, 0, 0); scene.add(crossSp);
+  const ringTex = introMakeTex('ring'), mkRing = (col) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(2,2), new THREE.MeshBasicMaterial({ map:ringTex, color:col, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending, toneMapped:false, opacity:0 }));
+    m.rotation.x = -Math.PI/2; m.visible = false; scene.add(m); return m; };
+  const rings = [mkRing(0xffe2b0), mkRing(0xffd08a)], silver = mkRing(0xcfd8ee); silver.position.y = TREE_BASE + 0.1;
+  const SN = 90, sp = new Float32Array(SN*3), sd = [];
+  for (let i=0;i<SN;i++){ sd.push({ born:2.4 + Math.random()*2.8, a:Math.random()*Math.PI*2, k:0.55 + Math.random()*0.5, fall:0.3 + Math.random()*0.6 }); sp[i*3+1] = -999; }
+  const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(sp,3));
+  const sparks = new THREE.Points(sg, new THREE.PointsMaterial({ map:glowTex, color:0xffc870, size:0.34, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending, opacity:0.9 }));
+  sparks.frustumCulled = false; scene.add(sparks);
+  return Intro.fx = { cross:crossSp, rings, silver, sparks, sd };
+}
+function introRingR(t){ return 0.5 + 10.5*(1 - Math.pow(1 - clamp(t/2.6, 0, 1), 3)); }   // 光环半径：先快后慢地扩散
+function introStart(){                                       // 返回 true = 已开始播放（调用方不要再自己聚合）
+  if (Intro.active || urlParams.get('intro') === '0') return false;
+  if (!R.on && urlParams.get('intro') !== '1') return false;
+  Intro.saved = { style, shape:S.shapeTarget, rose:S.roseTarget, pink:S.pinkTarget };
+  if (style !== 'A') applyStyle('A');                        // 开场用“星光”那批粒子；此刻粒子还是散开的，瞬间换不会被看见
+  S.shapeTarget = S.shape = S.shapeE = 0; S.roseTarget = S.rose = S.roseE = 0; S.pinkTarget = S.pink = S.pinkE = 0;
+  S.target = 0; S.p = 0; const fx = introBuildFx(); fx.cross.visible = true; fx.sparks.visible = true;
+  Intro.active = true; Intro.state = 'intro_dust'; Intro.t0 = performance.now(); Intro.t = 0; Intro.starK = 0; Intro.flat = 0.22;
+  document.body.classList.add('introing'); $('xmasTitle').classList.remove('show');
+  ornMesh.visible = false; photos.forEach(ph => { ph.mesh.material.transparent = true; ph.mesh.material.opacity = 0; ph.mesh.visible = false; });
+  return true;
+}
+function introFinish(){
+  if (!Intro.active) return;
+  Intro.active = false; Intro.state = 'main_ready'; Intro.starK = 1;
+  document.body.classList.remove('introing'); $('xmasTitle').classList.add('show');
+  const fx = Intro.fx; if (fx){ fx.cross.visible = false; fx.rings.forEach(r => r.visible = false); fx.silver.visible = false; fx.sparks.visible = false; }
+  photos.forEach(ph => { ph.mesh.visible = true; ph.mesh.material.opacity = 1; ph.mesh.material.transparent = false; });
+  treeGroup.scale.y = S.scale; camera.position.y = 0.3; camera.lookAt(0,-0.7,0);
+  $('introFx').querySelectorAll('.ifx').forEach(e => { e.style.opacity = 0; });
+  S.target = 1; S.p = 1;
+  const sv = Intro.saved; Intro.saved = null;
+  if (sv){                                                   // 回到送礼人选的树形 / 形态（星光树内部的形态会 1.5 秒变形过去）
+    if (sv.style !== 'A') setStyle(sv.style);
+    else { S.shapeTarget = sv.shape; S.roseTarget = sv.rose; S.pinkTarget = sv.pink; }
+    ornMesh.visible = SHOW_GLOW_BALLS && (sv.style === 'A' || sv.style === 'B');
+  }
+}
+$('introSkip').onclick = () => { Intro.t0 = performance.now() - (INTRO_END + 0.1)*1000; };
+function introText(t){                                       // 两行题词：淡入 + 轻微上移；5s 后向上平移缩小淡出
+  const l1 = document.querySelector('#introFx .l1'), l2 = document.querySelector('#introFx .l2'), H = innerHeight;
+  const one = (el, a0, a1) => { const k = smooth(clamp((t-a0)/(a1-a0), 0, 1)), ex = smooth(clamp((t-5)/1.9, 0, 1));
+    el.style.opacity = (k*(1-ex)).toFixed(3);
+    el.style.transform = `translate(-50%, ${((1-k)*14 - ex*H*0.6).toFixed(1)}px) scale(${(1 - 0.4*ex).toFixed(3)})`; };
+  one(l1, 0.2, 1.9); one(l2, 2.2, 3.9);
+  if (t >= 7 && !$('xmasTitle').classList.contains('show')) $('xmasTitle').classList.add('show');   // 7s：主标题浮现并常驻
+}
+function introTick(){
+  if (!Intro.active) return;
+  const t = Intro.t = (performance.now() - Intro.t0)/1000, fx = Intro.fx;
+  Intro.state = t < 2 ? 'intro_dust' : t < 5 ? 'intro_glow' : t < INTRO_UI_AT ? 'intro_gather' : 'main_ready';
+  if (t >= INTRO_END){ introFinish(); return; }
+  const gp = clamp((t-5)/4, 0, 1);
+  // 1) 粒子池：5s 前保持散开的星尘；5-9s 螺旋汇聚成树（S.p 直接由时间驱动）
+  if (t < INTRO_UI_AT){ S.shapeTarget = S.roseTarget = S.pinkTarget = 0; S.target = S.p = t < 5 ? 0 : gp; } else { S.target = 1; S.p = 1; }
+  Intro.flat = t < 5 ? 0.22 : 0.22 + 0.78*smooth(clamp(gp/0.85, 0, 1));            // 银河盘 → 立起来的树
+  const camK = smooth(clamp(t/9, 0, 1)); camera.position.y = 0.3 + (1-camK)*8.5; camera.lookAt(0,-0.7,0);   // 镜头从高处俯视慢慢放平
+  if (t < 5) treeGroup.rotation.y += 0.004;                                          // 星河缓慢旋转
+  // 2) 树顶星芒：汇聚到 60% 以后亮起（带一点“弹”）
+  const sk = clamp((gp-0.6)/0.3, 0, 1); Intro.starK = t < INTRO_UI_AT ? smooth(sk)*(1 + 0.45*Math.sin(sk*Math.PI)) : 1;
+  // 3) 中心十字星光 / 环形光带 / 金色星点 / 银色星轨
+  const pulse = 0.5 + 0.5*Math.sin(t*3);
+  fx.cross.visible = t < 7.5; const cIn = smooth(clamp(t/2, 0, 1)), cGlow = smooth(clamp((t-2)/1.2, 0, 1)), cOut = 1 - smooth(clamp((t-5)/2.2, 0, 1));
+  fx.cross.material.opacity = (0.3*cIn*(0.85 + 0.15*pulse) + 0.5*cGlow) * cOut; fx.cross.scale.setScalar(1.6 + 2.4*cGlow + 0.2*pulse);
+  fx.rings.forEach((r, i) => { const rt = t - 2.2 - i*0.9; r.visible = rt > 0 && rt < 3.4;
+    if (r.visible){ const R = introRingR(rt); r.scale.set(R, R, 1); r.material.opacity = 0.3*smooth(clamp(rt/0.5, 0, 1))*(1 - smooth(clamp((rt-1.4)/2, 0, 1))); } });
+  const pos = fx.sparks.geometry.attributes.position; fx.sparks.visible = t > 2.4 && t < 9;
+  fx.sd.forEach((d, i) => { const age = t - d.born; if (age < 0){ pos.setY(i, -999); return; }
+    const R = introRingR(Math.min(age + 1.2, 2.6))*d.k; pos.setXYZ(i, Math.cos(d.a)*R, 0.2 - age*d.fall, Math.sin(d.a)*R*0.8); });
+  pos.needsUpdate = true; fx.sparks.material.opacity = 0.9*(1 - smooth(clamp((t-6.5)/2.4, 0, 1)));
+  fx.silver.visible = t > 7.2; const sIn = smooth(clamp((t-7.5)/1.5, 0, 1)), sOut = 1 - smooth(clamp((t-10)/2, 0, 1));
+  fx.silver.scale.set(5.1, 5.1, 1); fx.silver.rotation.z += 0.004; fx.silver.material.opacity = 0.5*sIn*sOut;
+  // 4) 装饰球：树成型到一半才出现；照片 9s 起淡入
+  ornMesh.visible = SHOW_GLOW_BALLS && gp > 0.45;
+  const pk = smooth(clamp((t-INTRO_UI_AT)/2.6, 0, 1));
+  photos.forEach(ph => { ph.mesh.visible = pk > 0.01; ph.mesh.material.opacity = pk; });
+  // 5) UI 淡入（CSS 过渡 2.6s）+ 文字
+  if (t >= INTRO_UI_AT && document.body.classList.contains('introing')) document.body.classList.remove('introing');
+  introText(t);
+}
+function introPost(){ if (Intro.active) treeGroup.scale.y = S.scale * Intro.flat; }    // 放在缩放之后：把树压扁成银河盘
+
 /* ============ 6. 帧循环 ============ */
 const tmpV = new THREE.Vector3(), tmpF = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), tmpQ2 = new THREE.Quaternion();
 const AXIS_Y = new THREE.Vector3(0,1,0);
@@ -1832,6 +1965,7 @@ function frame(){
   requestAnimationFrame(frame);
   if (document.body.classList.contains('dreaming')) return;   // 梦幻圣诞全屏播放时，暂停主场景渲染省电
   const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
+  introTick();                                                // 【新增】网站开场动画序列
 
   // 进度：聚合约 1.7 秒（螺旋），炸开约 0.3 秒（近乎瞬间）
   if (S.target > S.p) S.p = Math.min(S.target, S.p + dt*0.6);
@@ -1868,6 +2002,7 @@ function frame(){
   // 左手控制缩放
   S.scale += (S.scaleTarget - S.scale) * (1 - Math.exp(-dt*6));
   treeGroup.scale.setScalar(S.scale);
+  introPost();                                                // 【新增】开场：银河盘压扁
 
   // 摇一摇：树整体高频小幅抖动，能量指数衰减
   S.shake *= Math.exp(-dt*2.6);
@@ -1884,7 +2019,7 @@ function frame(){
   updateSnow(dt, t); updateBackground(dt); updateSpace(dt, t); updateCarousel(dt); updateBoxes(t);
   // 有名字时：抵消树的自转（星星是树的子节点），只在正面左右小幅摆动，保证名字始终朝向观众
   star.rotation.y = starName ? Math.sin(t*0.7)*0.4 - treeGroup.rotation.y : star.rotation.y + dt*1.3;
-  star.scale.setScalar(Math.max(0.001, (0.55 + 0.45*e) * (1 + Math.sin(t*3)*0.06) * (1 - Math.max(S.shapeE, rp))));   // 变成爱心 / 玫瑰 / 粉色树后树顶星星淡出
+  star.scale.setScalar(Math.max(0.001, (0.55 + 0.45*e) * (1 + Math.sin(t*3)*0.06) * (1 - Math.max(S.shapeE, rp)) * (Intro.active ? Intro.starK : 1)));   // 变成爱心 / 玫瑰 / 粉色树后树顶星星淡出
 
   updatePhotos(t, dt, e);
   // 自适应分辨率：帧率不足时降低渲染分辨率。必须在 render 之前改尺寸——改尺寸会清空画布，
@@ -2690,8 +2825,8 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')){
 }
 
 const hideIntro = () => $('intro').classList.add('hide');
-$('startCam').onclick   = () => { hideIntro(); Music.start(); enableShake(); startHands(); if (R.on) userFormTree(); if (style === 'S') showMerry(); };
-$('startMouse').onclick = () => { hideIntro(); Music.start(); enableShake(); enableMouseMode(''); if (R.on){ userFormTree(); setStatus('轻点照片，看看 TA 藏了什么'); } if (style === 'S') showMerry(); };   // 螺旋树：开场页收起时，祝福语掉进来
+$('startCam').onclick   = () => { hideIntro(); Music.start(); enableShake(); startHands(); if (!introStart() && R.on) userFormTree(); if (style === 'S') showMerry(); };
+$('startMouse').onclick = () => { hideIntro(); Music.start(); enableShake(); enableMouseMode(''); if (R.on){ if (!introStart()) userFormTree(); setStatus('轻点照片，看看 TA 藏了什么'); } else introStart(); if (style === 'S') showMerry(); };   // 螺旋树：开场页收起时，祝福语掉进来
 $('music').textContent = '音乐：关';        // 浏览器禁止自动播放，用户点击开始后才会响
 showGesture('none');
 setStatus('等待开启');
