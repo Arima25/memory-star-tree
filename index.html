@@ -1783,7 +1783,7 @@ function pickPhoto(clientX, clientY){
  *   星芒：画面中心的十字星光 → 扩散成环形光带，带出金色星点；
  *   汇聚：粒子螺旋收拢成树，同时镜头放平、银河盘“立”起来；树顶星芒亮起，树底浮现银色星轨；
  *   然后原有按钮 / 手势提示 / 照片淡入，“Merry Christmas”留在画面底部。
- * 只在收礼人点“打开礼物”后播放（作者想预览：地址加 ?intro=1；不想看：?intro=0）。 */
+ * 点开场页的开始按钮后播放（收礼人和作者都会播；不想看：地址加 ?intro=0）。 */
 const Intro = { state:'off', active:false, t:0, t0:0, saved:null, starK:1, fx:null, flat:1 };
 const INTRO_END = 12, INTRO_UI_AT = 9;
 function introMakeTex(kind){                                 // 小画布纹理：'cross' 十字星光 / 'ring' 柔和光环
@@ -1815,7 +1815,6 @@ function introBuildFx(){
 function introRingR(t){ return 0.5 + 10.5*(1 - Math.pow(1 - clamp(t/2.6, 0, 1), 3)); }   // 光环半径：先快后慢地扩散
 function introStart(){                                       // 返回 true = 已开始播放（调用方不要再自己聚合）
   if (Intro.active || urlParams.get('intro') === '0') return false;
-  if (!R.on && urlParams.get('intro') !== '1') return false;
   Intro.saved = { style, shape:S.shapeTarget, rose:S.roseTarget, pink:S.pinkTarget };
   if (style !== 'A') applyStyle('A');                        // 开场用“星光”那批粒子；此刻粒子还是散开的，瞬间换不会被看见
   S.shapeTarget = S.shape = S.shapeE = 0; S.roseTarget = S.rose = S.roseE = 0; S.pinkTarget = S.pink = S.pinkE = 0;
