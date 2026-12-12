@@ -277,7 +277,7 @@
 <video id="cam" playsinline muted autoplay></video>
 
 <div id="status"><span id="statusText">系统状态：正在初始化…</span>
-  <small>握拳圣诞树 · 双手比心 / 单手指尖比心变爱心 · 张掌绽放 · 捏合取图 · 右手旋转 · 左手调大小 · 点击照片写备注</small></div>
+  <small>握拳圣诞树 · 双手比心 / 单手指尖比心变爱心 · 张掌绽放 · 挥手飘雪流星 · 捏合取图 · 右手旋转 · 左手调大小 · 点击照片写备注</small></div>
 <button id="fs" class="btn">全屏</button>
 
 <div id="tools">
@@ -1049,6 +1049,33 @@ function updateSnow(dt, t){
   snowAttr.needsUpdate = true;
 }
 
+/* ============ 【新增】挥手 → 飘雪 + 流星雨 ============
+ * waveBurst()：一阵大雪（额外一批雪花，错开时间从顶部落下，约 7 秒）+ 4.5 秒的密集流星（复用 buildSpace 里那 3 颗流星，落完立刻再来）。
+ * 3.5 秒内不重复触发；键盘 W 也能触发（没开摄像头时试效果）。想改雪量改 SHOWER_N，想改持续时间改 shower.dur / space.shower。 */
+const SHOWER_N = isMobile ? 450 : 1200;
+const shower = { on:false, t:0, dur:7, last:-1e9, pos:new Float32Array(SHOWER_N*3), dl:new Float32Array(SHOWER_N), spd:new Float32Array(SHOWER_N), x0:new Float32Array(SHOWER_N), z0:new Float32Array(SHOWER_N), ph:new Float32Array(SHOWER_N) };
+shower.geo = new THREE.BufferGeometry(); shower.attr = new THREE.BufferAttribute(shower.pos, 3); shower.attr.setUsage(THREE.DynamicDrawUsage); shower.geo.setAttribute('position', shower.attr);
+shower.pts = new THREE.Points(shower.geo, new THREE.PointsMaterial({ color:0xffffff, size:0.42, map:glowTex, transparent:true, opacity:1, depthWrite:false, sizeAttenuation:true, fog:false }));
+shower.pts.frustumCulled = false; shower.pts.visible = false; scene.add(shower.pts);
+function updateShower(dt, t){
+  if (!shower.on) return;
+  const T = (shower.t += dt);
+  if (T > shower.dur){ shower.on = false; shower.pts.visible = false; return; }
+  for (let i = 0; i < SHOWER_N; i++){
+    const tt = T - shower.dl[i], y = 16 - tt*shower.spd[i];
+    if (tt < 0 || y < -16){ shower.pos[i*3+1] = -100; continue; }
+    shower.pos[i*3] = shower.x0[i] + Math.sin(T*0.9 + shower.ph[i])*0.7; shower.pos[i*3+1] = y; shower.pos[i*3+2] = shower.z0[i];
+  }
+  shower.attr.needsUpdate = true;
+}
+function waveBurst(){
+  const now = performance.now(); if (now - shower.last < 3500) return; shower.last = now;
+  for (let i = 0; i < SHOWER_N; i++){ shower.dl[i] = rnd(0, 2.4); shower.spd[i] = rnd(4.5, 8.5); shower.x0[i] = rnd(-16, 16); shower.z0[i] = rnd(-10, 6); shower.ph[i] = rnd(0, 6.28); }
+  shower.t = 0; shower.on = true; shower.pts.visible = true;
+  space.shower = 4.5; space.meteors.forEach((m, i) => { if (m.life <= 0) m.wait = i*0.25; });   // 流星立刻开始，落完很快再来
+  navigator.vibrate?.(20);
+}
+
 /* 4.3 炸开时向上飞升的背景粒子 */
 const bgPos = new Float32Array(BG_RISE*3), bgSpd = new Float32Array(BG_RISE);
 for (let i=0;i<BG_RISE;i++){ bgPos[i*3]=rnd(-24,24); bgPos[i*3+1]=rnd(-16,16); bgPos[i*3+2]=rnd(-22,8); bgSpd[i]=rnd(0.6,1.6); }
@@ -1737,7 +1764,7 @@ const SPACE_VERT = /* glsl */`
 const SPACE_FRAG = /* glsl */`
   uniform sampler2D uMap; uniform vec3 uDust; varying float vA;
   void main(){ float a = texture2D(uMap, gl_PointCoord).a; gl_FragColor = vec4(uDust * vA * 0.55, a * vA); }`;
-const space = { dust:null, meteors:[], met:null, MET:3, TRAIL:24 };
+const space = { dust:null, meteors:[], met:null, MET:3, TRAIL:24, shower:0 };   // shower：挥手后流星雨还剩几秒
 function buildSpace(){
   const SN = isMobile ? 420 : 900, sp = new Float32Array(SN*3), sph = new Float32Array(SN);
   for (let i=0;i<SN;i++){
@@ -1763,12 +1790,12 @@ function buildSpace(){
   for (let i=0;i<space.MET;i++) space.meteors.push({ life:0, max:1, wait:2 + i*3.5, p:new THREE.Vector3(), v:new THREE.Vector3() });
 }
 function updateSpace(dt, t){
-  space.uni.uTime.value = t;
+  space.uni.uTime.value = t; if (space.shower > 0) space.shower -= dt;
   const pos = space.met.geometry.attributes.position, A = space.met.geometry.attributes.aA, Sz = space.met.geometry.attributes.aS;
   space.meteors.forEach((m, mi) => {
     if (m.life <= 0){
       if ((m.wait -= dt) <= 0){ m.life = m.max = rnd(0.9,1.5); m.p.set(rnd(-6,34), rnd(12,26), rnd(-30,-16)); m.v.set(rnd(-30,-22), rnd(-14,-9), 0); }
-    } else { m.life -= dt; m.p.addScaledVector(m.v, dt); if (m.life <= 0) m.wait = rnd(2.5,6); }
+    } else { m.life -= dt; m.p.addScaledVector(m.v, dt); if (m.life <= 0) m.wait = space.shower > 0 ? rnd(0.05, 0.4) : rnd(2.5,6); }
     const fade = m.life > 0 ? Math.min(1, m.life*3, (m.max - m.life)*4) : 0;
     for (let j=0;j<space.TRAIL;j++){
       const i = mi*space.TRAIL + j, f = j/space.TRAIL;
@@ -2284,7 +2311,7 @@ function frame(){
   if (styleB) styleB.aurora.material.uniforms.uAmt.value += ((style==='B' ? 1 : 0) - styleB.aurora.material.uniforms.uAmt.value) * (1 - Math.exp(-dt*1.5));
   if (S.p !== lastP || S.p < 1 || S.shapeE !== lastShape || rp !== lastRP){ updateOrnaments(S.p); lastP = S.p; lastShape = S.shapeE; lastRP = rp; }
 
-  updateSnow(dt, t); updateBackground(dt); updateSpace(dt, t); updateBackdrop(dt); updateCarousel(dt); updateBoxes(t);
+  updateSnow(dt, t); updateShower(dt, t); updateBackground(dt); updateSpace(dt, t); updateBackdrop(dt); updateCarousel(dt); updateBoxes(t);
   // 有名字时：抵消树的自转（星星是树的子节点），只在正面左右小幅摆动，保证名字始终朝向观众
   star.rotation.y = starName ? Math.sin(t*0.7)*0.4 - treeGroup.rotation.y : star.rotation.y + dt*1.3;
   star.scale.setScalar(Math.max(0.001, (0.55 + 0.45*e) * (style === 'X' ? 1.0*(1 + Math.sin(t*1.4)*0.09) : (1 + Math.sin(t*3)*0.06)) * (1 - Math.max(S.shapeE, rp)) * (Intro.active ? Intro.starK : 1)));   // 变成爱心 / 玫瑰 / 粉色树后树顶星星淡出
@@ -3037,6 +3064,7 @@ addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
   if (k === 's') addShake(1);                                // 桌面测试摇一摇
   if (k === 'h') toggleShape();                              // H：圣诞树 → 爱心 → 花束 → 圣诞树
+  if (k === 'w') waveBurst();                               // 【新增】W：飘雪 + 流星雨（和挥手手势一样）
   if (k === 'r') toForm('rose');                            // 【新增】R：粒子玫瑰
   if (k === 'b') toForm('berry');                           // 【新增】B：粒子草莓
   if (k === 't') toForm('text');                            // 【新增】T：粒子文字
@@ -3049,7 +3077,25 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => { if (e.key.toLowerCase() === 'g') grabbed = null; });
 
 /* ============ 8. 手势识别 ============ */
-const GNAME = { none:'未检测到手势', fist:'握拳 · 圣诞树', open:'张掌 · 绽放', pinch:'捏合 · 取图', heart:'比心 · 爱心', fheart:'指尖比心 · 爱心' };
+const GNAME = { none:'未检测到手势', fist:'握拳 · 圣诞树', open:'张掌 · 绽放', pinch:'捏合 · 取图', heart:'比心 · 爱心', fheart:'指尖比心 · 爱心', wave:'挥手 · 飘雪流星' };
+/* 【新增】挥手识别：张开的手左右来回摆动。记录最近 1.3 秒四根指尖的平均横向位置，数“折返”次数（每次反向移动超过画面宽度的 3.5%）；折返 ≥3 次 = 在挥手。
+ * 张掌本来会让树炸开，而挥手一开始也是张掌：所以手在横向移动时先不炸开（等 0.7 秒再看），识别成挥手后 2.5 秒内张掌不再炸开。 */
+const waveHist = []; let lastWaveSeen = -1e9;
+function trackWave(lm, now){
+  const x = (lm[8].x + lm[12].x + lm[16].x + lm[20].x)/4, TH = 0.035;
+  waveHist.push([now, x]); while (waveHist.length && now - waveHist[0][0] > 1300) waveHist.shift();
+  let dir = 0, ext = waveHist[0][1], rev = 0;
+  for (const [, v] of waveHist){
+    if (dir === 0){ if (v - ext > TH){ dir = 1; ext = v; } else if (ext - v > TH){ dir = -1; ext = v; } }
+    else if (dir === 1){ if (v > ext) ext = v; else if (ext - v > TH){ dir = -1; ext = v; rev++; } }
+    else { if (v < ext) ext = v; else if (v - ext > TH){ dir = 1; ext = v; rev++; } }
+  }
+  return rev >= 3;
+}
+function handMoving(now){                                     // 最近 0.4 秒手在横向移动吗（挥手的前半拍）
+  let lo = 9, hi = -9; for (const [t, v] of waveHist) if (now - t < 400){ lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  return hi - lo > 0.03;
+}
 /* 【新增】单手指尖比心时弹出的一句话（默认“我喜欢你”）。送礼人在分享面板里可以关掉 / 改字；收礼人只在礼物带了这句话时才会看到 */
 function loveBurst(){
   const txt = R.on ? R.love : ($('shLove').checked ? ($('shLoveText').value.trim() || '我喜欢你').slice(0, 12) : null);
@@ -3096,7 +3142,12 @@ function applyGesture(g){
   if (g === 'fist'){ if (S.target === 0) userFormTree();   // 【新增】散开时握拳：聚回当前形态
     else if (style === 'F') toForm('tree'); else { S.shapeTarget = 0; S.roseTarget = 0; S.pinkTarget = 0; S.berryTarget = 0; S.textTarget = 0; userFormTree(); } }   // 握拳：聚成 圣诞树 + 礼物盒（当前是花束就先回到星光树）
   else if (g === 'heart' || g === 'fheart'){ userHeart(); heartBurst(); if (g === 'fheart') loveBurst(); }   // 比心（双手 / 指尖）：同一批粒子变形成爱心 + 特效
-  else if (g === 'open') userScatter();
+  else if (g === 'open'){
+    const now = performance.now();
+    if (now - lastWaveSeen < 2500){ /* 刚挥过手：不炸开 */ }
+    else if (handMoving(now)) setTimeout(() => { if (S.gesture === 'open' && performance.now() - lastWaveSeen > 2500) userScatter(); }, 700);   // 手在横向移动：可能是挥手的前半拍，先等一等
+    else userScatter();
+  }
   else if (g === 'pinch') grabNearestCenter();
   showGesture(g);
 }
@@ -3111,7 +3162,7 @@ const d2 = (a,b) => Math.hypot(a.x-b.x, a.y-b.y);
 function onResults(res){
   const hs = res.multiHandLandmarks || [];
   if (!hs.length){
-    if (++lostN > 10){ S.handPresent = false; S.handOff = 0; pinchOn = false; cand = 'none'; twoHands = false; applyGesture('none'); showGesture('none'); }
+    if (++lostN > 10){ waveHist.length = 0; S.handPresent = false; S.handOff = 0; pinchOn = false; cand = 'none'; twoHands = false; applyGesture('none'); showGesture('none'); }
     return;
   }
   lostN = 0; S.handPresent = true;
@@ -3147,12 +3198,16 @@ function onResults(res){
   // 距离都除以掌长；已经在比心时放宽阈值（迟滞）。和“捏合取图”的区别：捏合时其余手指是伸开的，这里是握着的。
   const curled3 = [[12,9],[16,13],[20,17]].every(([tip,mcp]) => d2(lm[tip], lm[0]) / d2(lm[mcp], lm[0]) < 1.25);
   const fheart = !heartPose && curled3 && pr < (S.gesture === 'fheart' ? 0.55 : 0.42) && d2(lm[8], lm[0]) / palm > 0.95 && d2(lm[4], lm[0]) / palm > 0.85;
+  const nowT = performance.now();                           // 【新增】挥手：张开的手（至少 3 指伸直）左右摆动；识别后 0.7 秒内保持“挥手”，避免回弹成“张掌”把树炸开
+  if (trackWave(lm, nowT) && ext >= 3 && !heartPose && !fheart) lastWaveSeen = nowT;
+  const waveHold = nowT - lastWaveSeen < 700 && ext >= 3;
   let g;
   if (heartPose){ g = 'heart'; pinchOn = false; }           // 比心优先于其他手势
   else if (fheart){ g = 'fheart'; pinchOn = false; }
+  else if (waveHold){ g = 'wave'; pinchOn = false; }
   else if (pinchOn) g = 'pinch'; else if (ext >= 4) g = 'open'; else if (ext <= 1) g = 'fist'; else g = cand;
   if (g === cand) candN++; else { cand = g; candN = 1; }
-  if (candN >= 3) applyGesture(cand);
+  if (candN >= 3){ applyGesture(cand); if (cand === 'wave') waveBurst(); }   // 一直在挥手：每隔 3.5 秒再来一阵
   if (wasTwo !== twoHands) showGesture(S.gesture);
 }
 
