@@ -224,6 +224,20 @@
   #endLetter{white-space:pre-wrap;text-align:left;line-height:2;letter-spacing:.12em;font-size:15px;color:#fff3c0;overflow:auto;max-height:45vh}
   #ending .panel{width:min(560px,92vw)}
   #replyBox{display:flex;flex-direction:column;gap:10px}
+  /* 【新增】回信：表情 / 照片 / 寄出后的爱心升起 */
+  #rpEmoji{display:flex;flex-wrap:wrap;gap:4px}
+  #rpEmoji button{background:none;border:1px solid var(--gold-dim);border-radius:6px;font-size:20px;line-height:1;padding:4px 6px;cursor:pointer}
+  #rpEmoji button:hover{border-color:var(--gold-soft)}
+  #rpThumb{position:relative;display:inline-block;margin-left:10px;vertical-align:middle}
+  #rpThumb[hidden]{display:none}
+  #rpImg{height:56px;display:block;border:1px solid var(--gold-soft);border-radius:4px}
+  #rpDel{position:absolute;top:-8px;right:-8px;width:22px;height:22px;border-radius:50%;border:1px solid var(--gold-soft);background:#000;color:#fff3c0;cursor:pointer;line-height:1;padding:0}
+  #inboxList .rpimg{display:block;max-width:100%;max-height:220px;margin:6px 0;border:1px solid var(--gold-soft);border-radius:4px;cursor:zoom-in}
+  .rfx{position:fixed;left:0;top:0;z-index:40;pointer-events:none}
+  .rfx .rh{position:absolute;font-size:46px;color:#ff5c8a;text-shadow:0 0 18px #ff2d6a,0 0 40px #ff2d6a;transform:translate(-50%,-50%);opacity:0;animation:rfxRise 2.6s cubic-bezier(.2,.7,.3,1) forwards}
+  .rfx .rs{position:absolute;font-size:14px;color:#ffd3e0;text-shadow:0 0 8px #ff7aa5;opacity:0;animation:rfxSp 1.8s ease-out forwards}
+  @keyframes rfxRise{0%{opacity:0;transform:translate(-50%,-50%) scale(.3)}12%{opacity:1;transform:translate(-50%,-50%) scale(1.15)}100%{opacity:0;transform:translate(calc(-50% + var(--sx,0px)),calc(-50% - var(--rise,240px))) scale(.9)}}
+  @keyframes rfxSp{0%{opacity:0;transform:translate(-50%,-50%) scale(.4)}15%{opacity:1}100%{opacity:0;transform:translate(calc(-50% + var(--dx)),calc(-50% + var(--dy))) scale(1)}}
   #countdown{font-size:20px;letter-spacing:.2em;color:#fff3c0}
   #introLine{white-space:pre-line}
   #progress{position:fixed;top:calc(16px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:none;font-size:13px;letter-spacing:.3em;opacity:.8}
@@ -420,6 +434,10 @@
     <div id="replyBox" hidden>
       <div class="rpHint" id="rpHint">写几句话，回给 TA 吧 ✉</div>
       <textarea id="rpText" maxlength="800" placeholder="写几句话回给 TA…（最多 800 字）"></textarea>
+      <div id="rpEmoji" aria-label="表情"></div>
+      <div class="row"><button id="rpPhoto" class="btn" type="button">📷 加一张照片</button>
+        <span id="rpThumb" hidden><img id="rpImg" alt="要寄出的照片"><button id="rpDel" type="button" aria-label="移除照片">×</button></span>
+        <input type="file" id="rpFile" accept="image/*" hidden></div>
       <div class="row"><button id="rpSend" class="btn">寄出回信</button></div>
     </div>
     <div class="row">
@@ -2769,6 +2787,7 @@ $('shCopy').onclick = () => copyText($('shLink').value, '礼物链接已复制')
 $('shCopy2').onclick = () => copyText($('shInbox').value, '回信链接已复制，请收好，别发给 TA');
 
 /* ---- 送礼人的“回信”收件箱 ---- */
+const RP_PHOTO_RE = /\[\[p:(rp[a-z0-9]{10})\]\]/, RP_PHOTO_RE_G = /\n?\[\[p:rp[a-z0-9]{10}\]\]/g;   // 【新增】回信里的照片标记（照片存在 gifts/<礼物编号>/rp<10位>.jpg）
 async function renderInbox(extra){
   const box = $('inboxList'), list = extra ? [extra, ...myGifts().filter(x => x.id !== extra.id)] : myGifts();
   box.textContent = list.length ? '读取中…' : '还没有生成过礼物。';
@@ -2783,9 +2802,11 @@ async function renderInbox(extra){
       const rs = await sbRpc('get_replies', { gid: g.id, okey: g.key });
       if (!rs.length){ const p = document.createElement('p'); p.textContent = '还没有回信'; p.style.opacity = .6; sec.appendChild(p); }
       for (const r of rs){
-        const p = document.createElement('p'); p.className = 'reply'; p.textContent = r.b;            // textContent：防注入
+        const pm = RP_PHOTO_RE.exec(r.b), txt = r.b.replace(RP_PHOTO_RE_G, '').trim();                  // 【新增】回信里的照片：正文末尾的 [[p:rp…]] 标记
+        if (txt){ const p = document.createElement('p'); p.className = 'reply'; p.textContent = txt; sec.appendChild(p); }   // textContent：防注入
+        if (pm){ const im = document.createElement('img'); im.className = 'rpimg'; im.loading = 'lazy'; im.alt = '回信里的照片'; im.src = `${SB_URL}/storage/v1/object/public/gifts/${g.id}/${pm[1]}.jpg`; im.onclick = () => window.open(im.src, '_blank', 'noopener'); sec.appendChild(im); }
         const s = document.createElement('small'); s.textContent = new Date(r.t).toLocaleString();
-        sec.appendChild(p); sec.appendChild(s);
+        sec.appendChild(s);
       }
     } catch(e){ const p = document.createElement('p'); p.textContent = '读取失败'; sec.appendChild(p); }
   }
@@ -2827,13 +2848,46 @@ $('endClose').onclick = () => $('ending').classList.add('hide');
 $('endAgain').onclick = () => $('ending').classList.add('hide');
 $('endReply').onclick = () => { $('replyBox').hidden = false; $('endReply').style.display = 'none'; $('rpText').focus(); };
 $('rpText').addEventListener('keydown', e => e.stopPropagation());
-$('rpSend').onclick = async () => {
-  const msg = $('rpText').value.trim().slice(0, REPLY_MAX);
-  if (!msg) return toast('先写几句话吧');
-  $('rpSend').disabled = true;
+/* 【新增】回信里的表情 / 照片：表情就是文字；照片先传到 gifts/<礼物编号>/rp<10位随机>.jpg，再把 [[p:rp…]] 标记接在正文后面一起寄出（数据库不用改） */
+const RP_EMOJI = ['❤️', '😘', '🥰', '🥹', '😭', '😂', '🤗', '🎄', '⭐', '🎁', '✨', '💌'];
+{ const box = $('rpEmoji');
+  RP_EMOJI.forEach(em => { const b = document.createElement('button'); b.type = 'button'; b.textContent = em; b.setAttribute('aria-label', '插入 ' + em);
+    b.onclick = () => { const t = $('rpText'), a = t.selectionStart ?? t.value.length, z = t.selectionEnd ?? a;
+      if (t.value.length - (z - a) + em.length > REPLY_MAX) return;
+      t.value = t.value.slice(0, a) + em + t.value.slice(z); t.focus(); t.selectionStart = t.selectionEnd = a + em.length; };
+    box.appendChild(b); }); }
+let rpBlob = null, rpUrl = null;
+function rpClearPhoto(){ rpBlob = null; if (rpUrl){ URL.revokeObjectURL(rpUrl); rpUrl = null; } $('rpThumb').hidden = true; $('rpImg').removeAttribute('src'); }
+$('rpPhoto').onclick = () => $('rpFile').click();
+$('rpDel').onclick = rpClearPhoto;
+$('rpFile').onchange = async () => {
+  const f = $('rpFile').files[0]; $('rpFile').value = ''; if (!f) return;
   try {
+    const bmp = await loadBitmap(f);
+    const blob = await canvasToBlob(compressToCanvas(bmp, bmp.naturalWidth || bmp.width, bmp.naturalHeight || bmp.height, 1280), 0.82);
+    if (!blob) throw new Error('empty');
+    rpClearPhoto(); rpBlob = blob; rpUrl = URL.createObjectURL(blob); $('rpImg').src = rpUrl; $('rpThumb').hidden = false;
+  } catch(e){ console.warn(e); toast('这张照片读不出来，换一张试试', 3500); }
+};
+function replyFx(x, y){                                      // 寄出后：一颗爱心从按钮处缓缓升起，周围散出几点小星光
+  const box = document.createElement('div'); box.className = 'rfx'; box.style.left = x + 'px'; box.style.top = y + 'px';
+  const h = document.createElement('span'); h.className = 'rh'; h.textContent = '❤'; h.style.setProperty('--sx', (Math.random()*60 - 30).toFixed(0) + 'px'); h.style.setProperty('--rise', Math.min(260, Math.max(120, y - 50)) + 'px'); box.appendChild(h);
+  for (let i = 0; i < 10; i++){
+    const s = document.createElement('span'); s.className = 'rs'; s.textContent = i % 2 ? '✦' : '♡';
+    const a = Math.random()*Math.PI*2, d = 30 + Math.random()*70;
+    s.style.setProperty('--dx', (Math.cos(a)*d).toFixed(0) + 'px'); s.style.setProperty('--dy', (Math.sin(a)*d - 50).toFixed(0) + 'px'); s.style.animationDelay = (0.1 + Math.random()*0.5).toFixed(2) + 's'; box.appendChild(s);
+  }
+  document.body.appendChild(box); setTimeout(() => box.remove(), 3000);
+}
+$('rpSend').onclick = async () => {
+  let msg = $('rpText').value.trim().slice(0, REPLY_MAX);
+  if (!msg && !rpBlob) return toast('先写几句话，或加一张照片吧');
+  $('rpSend').disabled = true;
+  const rc = $('rpSend').getBoundingClientRect(), fx = rc.left + rc.width/2, fy = rc.top;
+  try {
+    if (rpBlob){ const nm = 'rp' + rndStr(10); toast('正在上传照片…', 60000); await sbUpload(`${R.id}/${nm}.jpg`, rpBlob); msg = (msg ? msg + '\n' : '') + `[[p:${nm}]]`; }
     const ok = await sbRpc('add_reply', { gid: R.id, msg });
-    if (ok){ toast('回信已寄出，TA 会在“回信”里看到', 4000); $('rpText').value = ''; $('replyBox').hidden = true; $('endReply').style.display = ''; }   // 寄出后收起输入框，按钮回来（还能再写）
+    if (ok){ toast('回信已寄出，TA 会在“回信”里看到', 4000); $('rpText').value = ''; rpClearPhoto(); $('replyBox').hidden = true; $('endReply').style.display = ''; replyFx(fx, fy); }   // 寄出后收起输入框，按钮回来（还能再写）
     else toast('寄出失败（每份礼物最多收 5 封回信）', 4000);
   } catch(e){ console.warn(e); toast('寄出失败，请检查网络后重试', 4000); }
   finally { $('rpSend').disabled = false; }
