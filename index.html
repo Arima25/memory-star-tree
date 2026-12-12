@@ -45,6 +45,14 @@
   #bxStage .bxcard{max-width:min(560px,90vw);max-height:76vh;overflow:auto;white-space:pre-wrap;text-align:left;line-height:2;letter-spacing:.12em;font-size:17px;
     padding:28px 26px;border:1px solid var(--gold-soft);background:linear-gradient(160deg,rgba(60,10,16,.9),rgba(14,8,2,.95));color:#fff3c0;box-shadow:0 0 40px rgba(255,215,0,.18)}
   #bxStage .bxnote{font-size:60px;animation:fadeP 2s infinite}
+  /* 【新增】指尖比心特效：粉色光晕 + 中央大爱心 + 一群爱心向上飘 */
+  #heartFx{position:fixed;inset:0;pointer-events:none;z-index:9;overflow:hidden}
+  #heartFx .hf{position:absolute;bottom:-50px;opacity:0;text-shadow:0 0 14px rgba(255,80,130,.95);will-change:transform,opacity;animation:hfUp var(--d) ease-out var(--dl) forwards}
+  @keyframes hfUp{0%{transform:translate(0,0) scale(.3) rotate(0);opacity:0}12%{opacity:1}100%{transform:translate(var(--dx),-108vh) scale(1) rotate(var(--r));opacity:0}}
+  #heartFx .hflash{position:absolute;inset:0;background:radial-gradient(circle at 50% 52%,rgba(255,90,140,.42),rgba(255,90,140,.12) 40%,transparent 68%);animation:hfFlash 1.4s ease-out forwards}
+  @keyframes hfFlash{0%{opacity:0}18%{opacity:1}100%{opacity:0}}
+  #heartFx .hbig{position:absolute;left:50%;top:46%;font-size:min(34vw,190px);line-height:1;color:#ff4d7d;text-shadow:0 0 40px rgba(255,70,120,.95),0 0 90px rgba(255,120,160,.6);transform:translate(-50%,-50%) scale(.2);opacity:0;animation:hfBig 1.5s cubic-bezier(.2,1.4,.4,1) forwards}
+  @keyframes hfBig{0%{transform:translate(-50%,-50%) scale(.2);opacity:0}25%{transform:translate(-50%,-50%) scale(1.08);opacity:1}45%{transform:translate(-50%,-50%) scale(.95)}65%{transform:translate(-50%,-50%) scale(1.02);opacity:1}100%{transform:translate(-50%,-62%) scale(1.15);opacity:0}}
   /* 【新增】草莓券：红色票券，左右两侧有“撕口”缺口，点一下盖“已兑换”章 */
   #bxStage .cpn{position:relative;width:min(420px,88vw);padding:26px 26px 22px;color:#fff;text-align:center;cursor:pointer;user-select:none;border-radius:14px;
     background:radial-gradient(circle at 0 50%,transparent 13px,#c4163a 14px) left/51% 100% no-repeat,radial-gradient(circle at 100% 50%,transparent 13px,#c4163a 14px) right/51% 100% no-repeat;
@@ -251,7 +259,7 @@
 <video id="cam" playsinline muted autoplay></video>
 
 <div id="status"><span id="statusText">系统状态：正在初始化…</span>
-  <small>握拳圣诞树 · 双手比心变爱心 · 张掌绽放 · 捏合取图 · 右手旋转 · 左手调大小 · 点击照片写备注</small></div>
+  <small>握拳圣诞树 · 双手比心 / 单手指尖比心变爱心 · 张掌绽放 · 捏合取图 · 右手旋转 · 左手调大小 · 点击照片写备注</small></div>
 <button id="fs" class="btn">全屏</button>
 
 <div id="tools">
@@ -278,6 +286,7 @@
 <div id="caption"></div>
 <div id="xmasTitle">Merry Christmas</div>
 <!-- 【新增】网站开场动画：两行题词 + 点击屏蔽层 + 跳过按钮 -->
+<div id="heartFx"></div>
 <div id="introShield"></div>
 <div id="introFx"><div class="ifx l1">我写不出什么情话</div><div class="ifx l2">只能用星星来表达</div></div>
 <button id="introSkip" class="btn">跳过 ›</button>
@@ -2217,6 +2226,7 @@ let ctxLost = 0, dbgEl = null, dbgFps = 0;
 canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); ctxLost++; });
 canvas.addEventListener('webglcontextrestored', () => { applySize(); });
 if (urlParams.get('debug') === '1'){
+  window.__onResults = r => onResults(r);                    // 调试：喂入手部关键点（自动化测试手势识别用）
   window.__boxPos = () => boxHits.map(m => { const v = m.getWorldPosition(new THREE.Vector3()).project(camera); return [Math.round((v.x+1)/2*innerWidth), Math.round((1-v.y)/2*innerHeight)]; });   // 调试：各礼物盒的屏幕坐标（自动化测试用）
   dbgEl = document.createElement('div');
   dbgEl.style.cssText = 'position:fixed;left:8px;top:50%;z-index:99;font:11px/1.4 monospace;color:#0f0;background:rgba(0,0,0,.6);padding:4px 6px;pointer-events:none;white-space:pre';
@@ -2905,7 +2915,24 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => { if (e.key.toLowerCase() === 'g') grabbed = null; });
 
 /* ============ 8. 手势识别 ============ */
-const GNAME = { none:'未检测到手势', fist:'握拳 · 圣诞树', open:'张掌 · 绽放', pinch:'捏合 · 取图', heart:'比心 · 爱心' };
+const GNAME = { none:'未检测到手势', fist:'握拳 · 圣诞树', open:'张掌 · 绽放', pinch:'捏合 · 取图', heart:'比心 · 爱心', fheart:'指尖比心 · 爱心' };
+/* 【新增】比心特效：粉色光晕闪一下，中央蹦出一颗大爱心，一群爱心从下往上飘（纯 DOM / CSS 动画，不占用 3D 渲染）。1.8 秒内不重复触发 */
+let lastHeartFx = 0;
+function heartBurst(){
+  const now = performance.now(); if (now - lastHeartFx < 1800) return; lastHeartFx = now;
+  const box = $('heartFx'); if (!box) return;
+  const add = (cls, txt) => { const d = document.createElement('div'); d.className = cls; if (txt) d.textContent = txt; box.appendChild(d); return d; };
+  add('hflash'); add('hbig', '❤');
+  const N = isMobile ? 16 : 30, cols = ['#ff4d7d', '#ff7aa2', '#ff2e63', '#ffb3c7', '#ff5c8a'];
+  for (let k = 0; k < N; k++){
+    const h = add('hf', Math.random() < 0.2 ? '💗' : '❤');
+    h.style.left = (4 + Math.random()*92) + '%'; h.style.fontSize = (14 + Math.random()*26) + 'px'; h.style.color = cols[k % cols.length];
+    h.style.setProperty('--d', (2.2 + Math.random()*1.6).toFixed(2) + 's'); h.style.setProperty('--dl', (Math.random()*0.7).toFixed(2) + 's');
+    h.style.setProperty('--dx', (-70 + Math.random()*140).toFixed(0) + 'px'); h.style.setProperty('--r', (-30 + Math.random()*60).toFixed(0) + 'deg');
+  }
+  setTimeout(() => { box.textContent = ''; }, 5200);
+  addShake(0.35); navigator.vibrate?.([30, 40, 30]);
+}
 let twoHands = false;
 function showGesture(g){
   $('gestureText').textContent = GNAME[g] + (twoHands ? ' · 双手' : '');
@@ -2927,7 +2954,7 @@ function applyGesture(g){
   if (prev === 'pinch') grabbed = null;                     // 松开 → 照片归位
   if (g === 'fist'){ if (S.target === 0) userFormTree();   // 【新增】散开时握拳：聚回当前形态
     else if (style === 'F') toForm('tree'); else { S.shapeTarget = 0; S.roseTarget = 0; S.pinkTarget = 0; S.berryTarget = 0; userFormTree(); } }   // 握拳：聚成 圣诞树 + 礼物盒（当前是花束就先回到星光树）
-  else if (g === 'heart') userHeart();                              // 比心：同一批粒子变形成爱心
+  else if (g === 'heart' || g === 'fheart'){ userHeart(); heartBurst(); }   // 比心（双手 / 指尖）：同一批粒子变形成爱心 + 特效
   else if (g === 'open') userScatter();
   else if (g === 'pinch') grabNearestCenter();
   showGesture(g);
@@ -2975,8 +3002,13 @@ function onResults(res){
   pinchOn = pinchOn ? pr < 0.5 : pr < 0.3;                  // 迟滞，避免抖动
   let ext = 0;                                              // 伸直的手指数（不含拇指）
   for (const [tip,mcp] of [[8,5],[12,9],[16,13],[20,17]]) if (d2(lm[tip], lm[0]) / d2(lm[mcp], lm[0]) > 1.5) ext++;
+  // 【新增】指尖比心（韩式小爱心）：拇指指尖和食指指尖碰在一起（交叉），其余三指弯曲收拢，拇指和食指都向外伸出。
+  // 距离都除以掌长；已经在比心时放宽阈值（迟滞）。和“捏合取图”的区别：捏合时其余手指是伸开的，这里是握着的。
+  const curled3 = [[12,9],[16,13],[20,17]].every(([tip,mcp]) => d2(lm[tip], lm[0]) / d2(lm[mcp], lm[0]) < 1.25);
+  const fheart = !heartPose && curled3 && pr < (S.gesture === 'fheart' ? 0.55 : 0.42) && d2(lm[8], lm[0]) / palm > 0.95 && d2(lm[4], lm[0]) / palm > 0.85;
   let g;
   if (heartPose){ g = 'heart'; pinchOn = false; }           // 比心优先于其他手势
+  else if (fheart){ g = 'fheart'; pinchOn = false; }
   else if (pinchOn) g = 'pinch'; else if (ext >= 4) g = 'open'; else if (ext <= 1) g = 'fist'; else g = cand;
   if (g === cand) candN++; else { cand = g; candN = 1; }
   if (candN >= 3) applyGesture(cand);

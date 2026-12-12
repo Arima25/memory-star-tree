@@ -2,7 +2,7 @@
  * 策略：stale-while-revalidate —— 先用缓存秒开，同时后台更新。
  * 同时缓存 CDN 上的 three.js / MediaPipe / 字体（首次联网访问后即可离线使用）。
  * 改了 index.html 后，把 VERSION 加 1 以淘汰旧缓存。 */
-const VERSION = 'v23';   // 自托管资源与梦幻圣诞一并更新，版本号高于两边（v3 / v5）以淘汰旧缓存
+const VERSION = 'v24';   // 自托管资源与梦幻圣诞一并更新，版本号高于两边（v3 / v5）以淘汰旧缓存
 const CACHE = 'star-tree-' + VERSION;
 const SHELL = ['./', './index.html', './dream.js', './manifest.webmanifest', './icon.svg'];
 
