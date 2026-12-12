@@ -26,6 +26,7 @@
 
   /* 【新增】礼物盒：作者编辑器 + 拆礼物播放器 */
   body.recipient #boxBtn{display:none}
+  #replyNow{display:none} body.recipient #replyNow{display:inline-block}   /* 【新增】收礼人随时可写回信 */
   #boxEditor{z-index:11} #boxPlayer{z-index:12;background:rgba(0,0,0,.94);padding:0}
   .bxtabs{display:flex;gap:6px;flex-wrap:wrap}
   .bxtabs .btn{padding:6px 10px;font-size:12px}
@@ -276,6 +277,7 @@
   <button id="dreamBtn" class="btn">梦幻圣诞</button>
   <button id="share" class="btn">分享</button>
   <button id="inboxBtn" class="btn">回信</button>
+  <button id="replyNow" class="btn">写回信</button>
 </div>
 <div id="progress"></div>
 <div id="gesture"><span id="gestureText">未检测到手势</span><span id="lamp"></span></div>
@@ -2808,6 +2810,11 @@ function showTip(text){
 }
 function showEnding(){
   grabbed = null; addShake(0.6); showTip('回忆都看完了');
+  fillEnding();
+  setTimeout(() => $('ending').classList.remove('hide'), 1600);
+}
+$('replyNow').onclick = () => { if (!R.on) return; grabbed = null; fillEnding(); $('rpText').focus(); $('ending').classList.remove('hide'); };   // 【新增】不用看完回忆，随时打开信 + 回信框
+function fillEnding(){
   const d = R.data;
   $('endTitle').textContent = d.from && d.to ? `${d.from} 写给 ${d.to}` : (d.to ? `写给 ${d.to}` : '一封信');
   $('endLetter').textContent = d.letter || '谢谢你，把这些回忆都看完了。';
@@ -2815,7 +2822,6 @@ function showEnding(){
   $('replyBox').hidden = false; $('endReply').style.display = 'none';
   $('rpHint').textContent = d.from ? `${d.from} 在等你的回信 ✉` : '写几句话，回给 TA 吧 ✉';
   $('rpText').placeholder = d.from ? `给 ${d.from} 回一封信…（最多 ${REPLY_MAX} 字）` : '写几句话回给 TA…';
-  setTimeout(() => $('ending').classList.remove('hide'), 1600);
 }
 $('endClose').onclick = () => $('ending').classList.add('hide');
 $('endAgain').onclick = () => $('ending').classList.add('hide');
