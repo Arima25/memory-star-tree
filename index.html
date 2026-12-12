@@ -1010,7 +1010,7 @@ let starName = '', starNameMesh = null;
 function applyStarTint(){
   const k = starName ? 0.28 : 1, base = (typeof style !== 'undefined' && style === 'X') ? [0.95,1.05,1.2] : (typeof style !== 'undefined' && style === 'B') ? [1.2,1.5,1.9] : [1.7,1.35,0.45];
   starMat.color.setRGB(base[0]*k, base[1]*k, base[2]*k);      // 有名字：星面压暗，让发光的名字凸显出来
-  starHalo.material.opacity = (typeof style !== 'undefined' && style === 'X') ? (starName ? 0.12 : 0.16) : (starName ? 0.3 : 0.45);
+  starHalo.material.opacity = (typeof style !== 'undefined' && style === 'X') ? (starName ? 0.06 : 0.08) : (starName ? 0.3 : 0.45);
 }
 function setStarName(name){
   starName = (name || '').trim().slice(0, NAME_MAX);
@@ -1328,6 +1328,7 @@ function applyStyle(s){
   starHalo.material.color.set(s === 'B' || s === 'X' ? 0x9fd0ff : (s === 'A' ? 0xFFD700 : 0xffe2a0));
   const bl = BLOOM_BY_STYLE[s] || BLOOM_BY_STYLE.A; bloom.strength = bl[0]; bloom.threshold = bl[1]; bloom.radius = bl[2];
   if (isMobile){ maxPixelRatio = s !== 'A' ? 1 : Math.min(window.devicePixelRatio || 1, 1.5); pixelRatio = Math.min(pixelRatio, maxPixelRatio); applySize(); }   // 手机上较重的树形：渲染分辨率封顶 1
+  star.children[0].visible = s !== 'X';                       // 【新增】冷蓝树：实心 3D 星隐藏，改用粒子镂空星（刻名字的贴图不受影响）
   star.position.y = TREE_BASE + TREE_H + (s === 'X' ? 0.75 : 0.55);   // 【新增】冷蓝树：星星放大后抬高一点
   applyStarTint();
   placeOrnaments();
@@ -1476,67 +1477,72 @@ function genSpiral(){
 }
 
 /* ============ 【新增】冷蓝星光圣诞树形态（树形 X）============
- * 参考图：高而瘦的冷蓝 / 银白圣诞树，树身是向外下垂的细长枝条流线（每条带一小段向下的拖尾），中心主干更密更亮；
- * 树顶一颗放大的银白五角星（沿用树顶星星，放大并换成银白 + 淡蓝光晕，外加几圈微弱光环粒子）；
- * 树身错落挂着柔和玫瑰粉的小球；金色只作极少量点缀（枝条尖端的细线、星轨外缘）；树底一圈缓慢旋转的淡蓝星轨。
+ * 参考图：饱满、茂密的经典锥形圣诞树——一层层向外下垂的银白细枝（每层裙边略宽），枝上是细碎的闪光粒子与流光线条；
+ * 树顶一颗镂空的银白五角星（只有发光的轮廓线，不是实心亮块）；树枝间错落挂着暗红 / 酒红的小球和细小的金色光点；
+ * 树底一圈淡蓝星轨；整体冷蓝白，背景近黑。
  * 配色：冷蓝 (120,180,255)、银蓝 (180,220,255)、银白 (240,250,255)；亮度沿树身有一圈自上而下的缓慢波动（着色器 uMode=2）。
- * 想调：RX（树宽）、TN / SN / BN / GN / RN 各部分占比、颜色常量、球的个数 BALLS。 */
+ * 想调：RX（树宽）、TIERS（层数）、各部分占比 TN / FN / SN / BN / GN / RN、BALLS（球的个数）、颜色常量。 */
 function genCold(){
-  const r = seededRandom(20261212), N = POOL_N, RX = TREE_R*0.86, GROUP = 5, BALLS = 16;
-  const Rh = h => RX*Math.pow(Math.max(0, 1-h), 0.92);                      // 树身半径（h=0 树底，h=1 树尖）
-  const C_WHITE = [0.94,0.98,1.0], C_SILVER = [0.71,0.86,1.0], C_COLD = [0.47,0.71,1.0], C_GOLD = [1.0,0.78,0.34], C_PINK = [1.0,0.55,0.72];
-  const TN = Math.round(N*0.74), CN = Math.round(N*0.04), SN = Math.round(N*0.06), BN = Math.round(N*0.05), GN = Math.round(N*0.02), RN = Math.round(N*0.05);
+  const r = seededRandom(20261212), N = POOL_N, RX = TREE_R*0.98, GL = 16, BALLS = 20, TIERS = 9;
+  const Rh = h => RX*Math.pow(Math.max(0, 1-h), 0.95);                       // 树身半径（h=0 树底，h=1 树尖）
+  const C_WHITE = [0.94,0.98,1.0], C_SILVER = [0.71,0.86,1.0], C_COLD = [0.47,0.71,1.0], C_GOLD = [1.0,0.78,0.34], C_RED = [0.78,0.10,0.24];
+  const TN = Math.round(N*0.62), FN = Math.round(N*0.10), CN = Math.round(N*0.012), SN = Math.round(N*0.05), BN = Math.round(N*0.06), GN = Math.round(N*0.03), RN = Math.round(N*0.04);
   let i = 0;
   const P = (x, y, z, c, sz, w) => { if (i >= N) return; put(4, i, x, y, z, c, sz); if (w) FW[i] = w; i++; };
-  // 1) 树身：向外下垂的细长枝条，每条枝上取一串点（越靠树干越亮），枝尖再拖一小段向下的尾巴（星光沿枝条滑落）
-  const GL = 14;
+  const pick = () => { const x = r(); return x < 0.45 ? C_WHITE : x < 0.76 ? C_SILVER : C_COLD; };
+  // 1) 树身：一层层向外下垂的细枝，每条枝上取一串点（越靠树干越亮），枝尖带一小段向下的尾巴（星光沿枝条滑落）
   for (let g0 = 0; g0 < TN; g0 += GL){
-    const h = 1 - Math.pow(r(), 0.55), yT = TREE_BASE + TREE_H*h, tipR = Rh(h)*(0.4 + 0.6*Math.sqrt(r())), a = r()*TAU;
-    const x = r(); const col = x < 0.42 ? C_WHITE : x < 0.74 ? C_SILVER : C_COLD, sway = (r()-.5)*0.5;
+    const h = 1 - Math.pow(r(), 0.52), u = (h*TIERS) % 1, yT = TREE_BASE + TREE_H*h;
+    const tipR = Rh(h)*(0.45 + 0.55*Math.sqrt(r()))*(0.86 + 0.14*(1 - u)), a = r()*TAU, col = pick(), sway = (r()-.5)*0.5;
     for (let m = 0; m < GL; m++){
-      const t = Math.min(1, (m + r())/(GL - 3)), tail = Math.max(0, m - (GL - 4)), rad = 0.06 + (tipR - 0.06)*Math.min(1, t), drop = tipR*0.30*Math.pow(Math.max(0, 1-t), 1.3);
-      const aa = a + sway*t*0.35 + (r()-.5)*0.03*(1 + 2*t), rr = rad + (r()-.5)*0.05;
-      const yy = yT + drop - tail*0.09 + (r()-.5)*0.05, b = 2.0*(1.2 - 0.7*t)*(tail ? 0.7 : 1), gold = t > 0.8 && r() < 0.04;
-      P(Math.cos(aa)*rr, yy, Math.sin(aa)*rr, gold ? scl(C_GOLD, 0.95) : scl(col, b), gold ? 0.7 : 0.55 + (1-t)*0.8*r());
+      const t = Math.min(1, (m + r())/(GL - 3)), tail = Math.max(0, m - (GL - 4)), rad = 0.1 + (tipR - 0.1)*t, drop = tipR*0.34*Math.pow(Math.max(0, 1-t), 1.25);
+      const aa = a + sway*t*0.35 + (r()-.5)*0.03*(1 + 2*t), rr = rad + (r()-.5)*0.06;
+      const yy = yT + drop - tail*0.1 + (r()-.5)*0.06, bri = 2.1*(1.15 - 0.6*t)*(tail ? 0.7 : 1), gold = t > 0.75 && r() < 0.03;
+      P(Math.cos(aa)*rr, yy, Math.sin(aa)*rr, gold ? scl(C_GOLD, 1.0) : scl(col, bri), gold ? 0.7 : 0.7 + (1-t)*0.8*r());
     }
   }
-  // 2) 中心主干：更密更亮
+  // 2) 树冠内部的淡淡填充，让树看起来饱满蓬松
+  for (let k = 0; k < FN; k++){
+    const h = 1 - Math.pow(r(), 0.55), rr = Rh(h)*Math.sqrt(r())*0.95, a = r()*TAU;
+    P(Math.cos(a)*rr, TREE_BASE + TREE_H*h, Math.sin(a)*rr, scl(pick(), 0.55 + 0.4*r()), 0.6 + 0.6*r());
+  }
+  // 3) 中心主干：很淡，只是个暗示
   for (let k = 0; k < CN; k++){
-    const h = 1 - Math.pow(r(), 0.8)*0.98, rr = 0.22*r()*(1 - h*0.6), a = r()*TAU;
-    P(Math.cos(a)*rr, TREE_BASE + TREE_H*h, Math.sin(a)*rr, scl(r() < 0.6 ? C_WHITE : C_SILVER, 0.9 + 0.3*r()), 0.7 + 0.6*r());
+    const h = r()*0.97, rr = 0.2*r(), a = r()*TAU;
+    P(Math.cos(a)*rr, TREE_BASE + TREE_H*h, Math.sin(a)*rr, scl(C_SILVER, 0.7), 0.7 + 0.4*r());
   }
-  // 3) 树顶星芒周围的光环 / 光晕（星星本体是 3D 星，这里只补粒子）
-  const SY = TREE_BASE + TREE_H + 0.75;
-  for (let k = 0; k < SN; k++){
-    if (r() < 0.55){ const ring = Math.floor(r()*3), R0 = [1.3, 1.8, 2.3][ring], b = [0.5, 0.3, 0.18][ring], a = r()*TAU, zy = r() < 0.5;
-      P(zy ? 0 : Math.cos(a)*R0, SY + (zy ? Math.cos(a)*R0 : Math.sin(a)*R0), zy ? Math.sin(a)*R0 : 0, scl(C_SILVER, b), 0.7 + 0.4*r()); }
-    else { const q = randSph(r, 1.15); P(q[0], SY + q[1], q[2], scl(C_WHITE, 0.8), 1.1 + 0.8*r()); }
+  // 4) 树顶镂空的银白五角星：三张互成 60° 的星形轮廓线，从任何角度看都有一颗星
+  const SY = TREE_BASE + TREE_H + 0.75, SR = 0.9, Sr = 0.4, STAR_N = Math.round(SN*0.78);
+  const sv = []; for (let k = 0; k < 10; k++){ const an = Math.PI/2 + k*Math.PI/5, rd = k % 2 === 0 ? SR : Sr; sv.push([Math.cos(an)*rd, Math.sin(an)*rd]); }
+  for (let k = 0; k < STAR_N; k++){
+    const e = Math.floor(r()*10), A = sv[e], B = sv[(e+1) % 10], t = r(), pl = Math.floor(r()*3)*Math.PI/3, px = A[0] + (B[0]-A[0])*t + (r()-.5)*0.03, py = A[1] + (B[1]-A[1])*t + (r()-.5)*0.03;
+    P(Math.cos(pl)*px, SY + py, Math.sin(pl)*px, scl(C_WHITE, 1.5 + 0.5*r()), 1.2 + 0.9*r());
   }
-  // 4) 玫瑰粉的小球：球面上有高光
+  for (let k = STAR_N; k < SN; k++){ const q = randSph(r, 1.5); P(q[0], SY + q[1], q[2], scl(C_SILVER, 0.35 + 0.3*r()), 0.6 + 0.5*r()); }   // 星星周围一层淡淡的光尘
+  // 5) 暗红 / 酒红的小球：球面上有高光
   const per = Math.floor(BN/BALLS);
   for (let k = 0; k < BALLS; k++){
-    const h = 0.12 + 0.68*((k*0.618) % 1), a = k*2.39996, rr = Rh(h)*(0.6 + 0.35*((k*0.37) % 1)), cy = TREE_BASE + TREE_H*h, br = 0.32 + 0.14*((k*0.7) % 1);
+    const h = 0.1 + 0.72*((k*0.618) % 1), a = k*2.39996, rr = Rh(h)*(0.55 + 0.4*((k*0.37) % 1)), cy = TREE_BASE + TREE_H*h, br = 0.36 + 0.14*((k*0.7) % 1);
     const cx = Math.cos(a)*rr, cz = Math.sin(a)*rr;
     for (let m = 0; m < per; m++){
-      const q = randSph(r, 1), l = Math.hypot(q[0], q[1], q[2]) || 1, ux = q[0]/l, uy = q[1]/l, uz = q[2]/l, k2 = r() < 0.8 ? 1 : 0.6;
-      const hl = Math.pow(Math.max(0, ux*0.5 + uy*0.7 + uz*0.5), 4), col = mixc(scl(C_PINK, 0.8 + 0.15*r()), [1.0, 0.92, 0.95], hl);
-      P(cx + ux*br*k2, cy + uy*br*k2, cz + uz*br*k2, scl(col, 1.1 + 1.0*hl), 1.1 + 0.7*hl);
+      const q = randSph(r, 1), l = Math.hypot(q[0], q[1], q[2]) || 1, ux = q[0]/l, uy = q[1]/l, uz = q[2]/l, k2 = r() < 0.85 ? 1 : 0.6;
+      const hl = Math.pow(Math.max(0, ux*0.5 + uy*0.7 + uz*0.5), 4), col = mixc(scl(C_RED, 0.85 + 0.2*r()), [1.0, 0.78, 0.82], hl);
+      P(cx + ux*br*k2, cy + uy*br*k2, cz + uz*br*k2, scl(col, 1.1 + 1.0*hl), 1.0 + 0.7*hl);
     }
-    P(cx, cy, cz, scl(C_PINK, 0.5), 3.5);                                              // 球心一点柔光
+    P(cx, cy, cz, scl(C_RED, 0.55), 3.5);                                              // 球心一点柔光
   }
-  // 5) 金色细线：枝条尖端的一小段
-  for (let g0 = 0; g0 < GN; g0 += 6){
-    const h = 0.08 + 0.8*r(), yT = TREE_BASE + TREE_H*h, tipR = Rh(h)*(0.8 + 0.2*r()), a = r()*TAU, t0 = 0.72 + 0.12*r();
-    for (let m = 0; m < 6; m++){ const t = Math.min(1, t0 + m*0.045), rr = 0.06 + (tipR-0.06)*t, drop = tipR*0.30*Math.pow(1-t, 1.3);
-      P(Math.cos(a)*rr, yT + drop, Math.sin(a)*rr, scl(C_GOLD, 0.9), 0.7 + 0.2*r()); }
+  // 6) 金色光点：散落在枝条间的小亮点
+  for (let g0 = 0; g0 < GN; g0++){
+    const h = 0.05 + 0.9*r(), rr = Rh(h)*(0.3 + 0.7*Math.sqrt(r())), a = r()*TAU;
+    P(Math.cos(a)*rr, TREE_BASE + TREE_H*h, Math.sin(a)*rr, scl(C_GOLD, 0.9 + 0.5*r()), 0.7 + 0.7*r());
   }
-  // 6) 树底星轨：淡蓝，外缘一圈极细的金边，缓慢旋转（负大小 = 环绕粒子）
+  // 7) 树底星轨：淡蓝，外缘一圈极细的金边，缓慢旋转（负大小 = 环绕粒子）
   for (let k = 0; k < RN; k++){
-    const edge = r() < 0.12, a = r()*TAU, rr = edge ? 6.35 + (r()-.5)*0.05 : 4.4 + 1.9*Math.pow(r(), 0.7);
+    const edge = r() < 0.12, a = r()*TAU, rr = edge ? 6.9 + (r()-.5)*0.05 : 4.8 + 2.0*Math.pow(r(), 0.7);
     P(Math.cos(a)*rr, TREE_BASE + 0.05 + (r()-.5)*0.15, Math.sin(a)*rr, edge ? scl(C_GOLD, 0.6) : scl(C_COLD, 0.28 + 0.2*r()), -(0.8 + 0.6*r()), 0.10 + 0.06*r());
   }
-  // 7) 其余：树周围缓慢闪烁的银白星尘
-  while (i < N){ const a = r()*TAU, rr = 1 + 6.5*Math.sqrt(r()); P(Math.cos(a)*rr, TREE_BASE + 0.5 + 10.5*r(), Math.sin(a)*rr, scl(C_WHITE, 0.45), 0.6 + 0.7*r()); }
+  // 8) 其余：树周围缓慢闪烁的银白星尘
+  while (i < N){ const a = r()*TAU, rr = 1 + 7*Math.sqrt(r()); P(Math.cos(a)*rr, TREE_BASE + 0.5 + 10.5*r(), Math.sin(a)*rr, scl(C_WHITE, 0.45), 0.6 + 0.7*r()); }
 }
 
 /* ---------- 着色器：聚合/炸开（uP）+ 形态内的持续运动（流动 / 环绕 / 飘落）+ 颜色 / 闪烁 / 呼吸 ---------- */
@@ -2021,7 +2027,7 @@ const BACKDROPS = {
   S:     { bg:[0.020,0.008,0.050], glow:[0.70,0.40,1.00], gl:0.10, dust:[0.90,0.80,1.00] },
   heart: { bg:[0.060,0.005,0.020], glow:[1.00,0.25,0.45], gl:0.12, dust:[1.00,0.80,0.88] },
   pink:  { bg:[0.040,0.010,0.040], glow:[1.00,0.45,0.80], gl:0.11, dust:[1.00,0.85,0.95] },
-  X:     { bg:[0.002,0.008,0.026], glow:[0.35,0.55,1.00], gl:0.07, dust:[0.80,0.90,1.00] },
+  X:     { bg:[0.002,0.008,0.026], glow:[0.35,0.55,1.00], gl:0.04, dust:[0.80,0.90,1.00] },
   berry: { bg:[0.055,0.004,0.010], glow:[1.00,0.12,0.18], gl:0.12, dust:[1.00,0.84,0.84] },
   F:     { bg:[0.040,0.012,0.020], glow:[1.00,0.50,0.60], gl:0.09, dust:[1.00,0.88,0.90] },
   rose:  [                                                   // 玫瑰：跟着所选配色（红 / 粉 / 金 / 蓝）走
