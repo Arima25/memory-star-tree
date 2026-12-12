@@ -46,6 +46,9 @@
     padding:28px 26px;border:1px solid var(--gold-soft);background:linear-gradient(160deg,rgba(60,10,16,.9),rgba(14,8,2,.95));color:#fff3c0;box-shadow:0 0 40px rgba(255,215,0,.18)}
   #bxStage .bxnote{font-size:60px;animation:fadeP 2s infinite}
   /* 【新增】指尖比心特效：粉色光晕 + 中央大爱心 + 一群爱心向上飘 */
+  .hlove{position:fixed;left:50%;top:60%;z-index:9;pointer-events:none;white-space:nowrap;font-size:min(11vw,60px);letter-spacing:.3em;text-indent:.3em;color:#fff;
+    text-shadow:0 0 12px rgba(255,90,140,1),0 0 30px rgba(255,70,120,.9),0 0 60px rgba(255,120,160,.6);transform:translateX(-50%);opacity:0;animation:hlove 3.8s ease-out forwards}
+  @keyframes hlove{0%{opacity:0;transform:translate(-50%,16px) scale(.6)}14%{opacity:1;transform:translate(-50%,0) scale(1.12)}24%{transform:translate(-50%,0) scale(1)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-26px) scale(1)}}
   #heartFx{position:fixed;inset:0;pointer-events:none;z-index:9;overflow:hidden}
   #heartFx .hf{position:absolute;bottom:-50px;opacity:0;text-shadow:0 0 14px rgba(255,80,130,.95);will-change:transform,opacity;animation:hfUp var(--d) ease-out var(--dl) forwards}
   @keyframes hfUp{0%{transform:translate(0,0) scale(.3) rotate(0);opacity:0}12%{opacity:1}100%{transform:translate(var(--dx),-108vh) scale(1) rotate(var(--r));opacity:0}}
@@ -370,6 +373,8 @@
           <option value="1440">1440（最清晰，文件更大）</option>
         </select>
       </label>
+      <div id="shLoveBox"><label class="inline"><input type="checkbox" id="shLove" checked> 收礼人单手指尖比心时，弹出一句话</label>
+        <input id="shLoveText" maxlength="12" value="我喜欢你" placeholder="想弹出的话（最多 12 字）" style="margin-top:6px"></div>
       <div id="shFormsBox"><div style="font-size:13px;margin-bottom:6px">收礼人能切换到的形态（取消勾选 = 对方看不到；圣诞树一定保留）</div>
         <div id="shForms" style="display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12px">
           <label class="inline"><input type="checkbox" data-f="heart" checked> 爱心</label><label class="inline"><input type="checkbox" data-f="rose" checked> 粒子玫瑰</label>
@@ -1747,7 +1752,7 @@ function updateCarousel(dt){
 function carouselUserTouched(){ if (!car.auto){ car.pause = CAROUSEL_RESUME; car.t = 0; } }
 
 /* 收礼人状态：on=是否在看别人的礼物，seen=已看过的照片 id，done=是否已触发结局 */
-const R = { on:false, forms:null, id:"", data:null, seen:new Set(), done:false };
+const R = { on:false, love:null, forms:null, id:"", data:null, seen:new Set(), done:false };
 
 /* ============ 5. 照片系统 ============
  * 每张照片：src(压缩后的原图 canvas) → 滤镜 → 金边 → CanvasTexture → 平面网格
@@ -2667,7 +2672,7 @@ async function createGift(){
       toast('正在上传开场动画音乐…', 60000);
       await sbUpload(`${gid}/intromusic`, IntroMusic.file, IntroMusic.file.type || 'application/octet-stream');
     }
-    const cfOn = [...document.querySelectorAll('#shForms input:checked')].map(x => x.dataset.f), cfList = cfOn.length < FORM_KEYS.length ? cfOn : null;   // 【新增】全选 = 不限制
+    const cfOn = [...document.querySelectorAll('#shForms input:checked')].map(x => x.dataset.f), cfList = cfOn.length < FORM_KEYS.length ? cfOn : null, loveTxt = $('shLove').checked ? ($('shLoveText').value.trim() || '我喜欢你').slice(0, 12) : null;   // 【新增】全选 = 不限制
     const gdata = []; let hasBox = false;
     for (let i = 0; i < boxGifts.length; i++){
       const out = [];
@@ -2681,7 +2686,7 @@ async function createGift(){
       }
       if (out.length) hasBox = true; gdata.push(out);
     }
-    const data = { v:2, s:hasBox ? 'A' : style, h: hasBox ? 0 : (style === 'A' ? (S.berryTarget ? 4 : S.pinkTarget ? 3 : S.roseTarget ? 2 : S.shapeTarget) : 0), to, from, letter, unlock, rs: roseStyle, p:items, ...(hasBox ? { g: gdata } : {}), music:!!Music.file, dm:!!DreamMusic.file, im:!!IntroMusic.file, ...(cfList ? { cf: cfList } : {}) };   // dm：有梦幻圣诞专属音乐（p[i].d：该照片是否出现在梦幻圣诞里）   // h：作者最后停在的形态（0 树 / 1 爱心 / 2 玫瑰 / 3 粉色爱心树）
+    const data = { v:2, s:hasBox ? 'A' : style, h: hasBox ? 0 : (style === 'A' ? (S.berryTarget ? 4 : S.pinkTarget ? 3 : S.roseTarget ? 2 : S.shapeTarget) : 0), to, from, letter, unlock, rs: roseStyle, p:items, ...(hasBox ? { g: gdata } : {}), music:!!Music.file, dm:!!DreamMusic.file, im:!!IntroMusic.file, ...(cfList ? { cf: cfList } : {}), ...(loveTxt ? { lv: loveTxt } : {}) };   // dm：有梦幻圣诞专属音乐（p[i].d：该照片是否出现在梦幻圣诞里）   // h：作者最后停在的形态（0 树 / 1 爱心 / 2 玫瑰 / 3 粉色爱心树）
     const r = await fetch(`${SB_URL}/rest/v1/gifts`, { method:'POST', headers: sbHeaders({'Content-Type':'application/json', Prefer:'return=minimal'}),
       body: JSON.stringify({ id: gid, owner_hash: await sha256hex(okey), data }) });
     if (!r.ok) throw new Error('gift ' + r.status);
@@ -2810,6 +2815,7 @@ async function loadShared(){
       addPhoto(compressToCanvas(im, im.naturalWidth, im.naturalHeight),
         { filter: FILTERS[it.f] ? it.f : 'none', note: String(it.n || '').slice(0, NOTE_MAX), dream: it.d !== 0 });   // 旧礼物没有 d 字段：默认都参与梦幻圣诞
     });
+    R.love = typeof data.lv === 'string' && data.lv.trim() ? data.lv.slice(0, 12) : null;   // 【新增】指尖比心弹出的话；旧礼物没有这个字段 = 不弹
     R.forms = Array.isArray(data.cf) ? new Set(data.cf.filter(f => FORM_KEYS.includes(f))) : null;   // 【新增】送礼人开放的形态
     const okF = f => !R.forms || R.forms.has(f);
     if (['B', 'L', 'S', 'X', 'F'].includes(data.s) && (data.s !== 'F' || okF('bouquet'))) setStyle(data.s);   // 树形 / 形态与送礼人一致
@@ -2916,6 +2922,13 @@ addEventListener('keyup', e => { if (e.key.toLowerCase() === 'g') grabbed = null
 
 /* ============ 8. 手势识别 ============ */
 const GNAME = { none:'未检测到手势', fist:'握拳 · 圣诞树', open:'张掌 · 绽放', pinch:'捏合 · 取图', heart:'比心 · 爱心', fheart:'指尖比心 · 爱心' };
+/* 【新增】单手指尖比心时弹出的一句话（默认“我喜欢你”）。送礼人在分享面板里可以关掉 / 改字；收礼人只在礼物带了这句话时才会看到 */
+function loveBurst(){
+  const txt = R.on ? R.love : ($('shLove').checked ? ($('shLoveText').value.trim() || '我喜欢你').slice(0, 12) : null);
+  if (!txt) return;
+  const d = document.createElement('div'); d.className = 'hlove'; d.textContent = txt; document.body.appendChild(d);
+  d.addEventListener('animationend', () => d.remove());
+}
 /* 【新增】比心特效：粉色光晕闪一下，中央蹦出一颗大爱心，一群爱心从下往上飘（纯 DOM / CSS 动画，不占用 3D 渲染）。1.8 秒内不重复触发 */
 let lastHeartFx = 0;
 function heartBurst(){
@@ -2954,7 +2967,7 @@ function applyGesture(g){
   if (prev === 'pinch') grabbed = null;                     // 松开 → 照片归位
   if (g === 'fist'){ if (S.target === 0) userFormTree();   // 【新增】散开时握拳：聚回当前形态
     else if (style === 'F') toForm('tree'); else { S.shapeTarget = 0; S.roseTarget = 0; S.pinkTarget = 0; S.berryTarget = 0; userFormTree(); } }   // 握拳：聚成 圣诞树 + 礼物盒（当前是花束就先回到星光树）
-  else if (g === 'heart' || g === 'fheart'){ userHeart(); heartBurst(); }   // 比心（双手 / 指尖）：同一批粒子变形成爱心 + 特效
+  else if (g === 'heart' || g === 'fheart'){ userHeart(); heartBurst(); if (g === 'fheart') loveBurst(); }   // 比心（双手 / 指尖）：同一批粒子变形成爱心 + 特效
   else if (g === 'open') userScatter();
   else if (g === 'pinch') grabNearestCenter();
   showGesture(g);
