@@ -2164,7 +2164,7 @@ const BACKDROPS = {
  * 选了主题后，形态夜空的底色压成近黑、光晕减弱，让主题天空当主角。切换时先淡出旧天空再淡入新天空（约 1.5 秒）。
  * 想调某个主题的颜色 / 亮度：改下面着色器里对应的 if 分支；想加新主题：THEMES 加一项 + 着色器加一个分支。
  * 雪夜还会常驻一层轻柔的飘雪（复用挥手飘雪的那批雪花）。主题选择存在浏览器里（localStorage），分享礼物时带上 th 字段。 */
-const THEMES = [ { k:'auto', name:'自动' }, { k:'aurora', name:'极光' }, { k:'nebula', name:'星云' }, { k:'snow', name:'雪夜' }, { k:'dusk', name:'黄昏' } ];
+const THEMES = [ { k:'auto', name:'自动' }, { k:'aurora', name:'极光' }, { k:'nebula', name:'星云' }, { k:'snow', name:'雪夜' }, { k:'dusk', name:'黄昏' }, { k:'firefly', name:'萤火虫' } ];
 let themeIdx = 0, skyIdx = 0;
 const skyU = { uTime:{value:0}, uK:{value:0}, uTheme:{value:1} };
 const sky = new THREE.Mesh(new THREE.SphereGeometry(70, 32, 16), new THREE.ShaderMaterial({
@@ -2201,18 +2201,42 @@ const sky = new THREE.Mesh(new THREE.SphereGeometry(70, 32, 16), new THREE.Shade
         col += vec3(0.10,0.14,0.20) * fbm(vec2(p.x*1.6 + T*0.02, p.y*2.0)) * (1.0 - t) * 0.9;
         col += vec3(0.45,0.58,0.85) * exp(-length(p - vec2(0.55,0.36))*5.0) * 0.5;
         col *= 0.5;
-      } else {                                              // 黄昏：靛蓝 → 紫 → 橘红的渐变天空，低处有落日余晖和薄云
+      } else if (uTheme < 4.5){                             // 黄昏：靛蓝 → 紫 → 橘红的渐变天空，低处有落日余晖和薄云
         float t = clamp((p.y + 0.55)/1.1, 0.0, 1.0);
         vec3 low = vec3(0.60,0.22,0.10), mid = vec3(0.30,0.09,0.28), high = vec3(0.03,0.04,0.17);
         col = mix(low, mid, smoothstep(0.0, 0.5, t)); col = mix(col, high, smoothstep(0.42, 1.0, t));
         col += vec3(0.60,0.28,0.10) * exp(-length((p - vec2(0.0,-0.34))*vec2(0.8,1.4))*2.6) * 0.55;
         col += vec3(0.45,0.16,0.22) * smoothstep(0.52, 0.88, fbm(vec2(p.x*1.4 + T*0.01, p.y*5.0))) * 0.16 * (1.0 - t);
         col *= 0.62;
+      } else {                                              // 萤火虫夏夜：深青绿 → 夜蓝的天空，低处有草地雾气，左上方淡淡的月光（萤火虫本身是下面单独的一批粒子）
+        float t = clamp((p.y + 0.55)/1.1, 0.0, 1.0);
+        col = mix(vec3(0.03,0.13,0.10), vec3(0.01,0.03,0.08), t);
+        col += vec3(0.05,0.18,0.08) * fbm(vec2(p.x*2.0 + T*0.02, p.y*3.0)) * (1.0 - t) * 0.9;
+        col += vec3(0.55,0.75,0.45) * exp(-length(p - vec2(-0.5,0.38))*6.0) * 0.25;
+        col *= 0.5;
       }
       col = col*uK + (hh(gl_FragCoord.xy + T) - 0.5)/200.0*uK;   // 加一点抖动，避免渐变出现色带
       gl_FragColor = vec4(col, 1.0);
     }` }));
 sky.renderOrder = -20; sky.frustumCulled = false; sky.visible = false; scene.add(sky);
+/* 萤火虫夏夜的萤火虫：一小批粒子，各自在原地慢慢游荡，按自己的节奏一明一灭（位置和闪烁都在顶点着色器里算，不占 CPU） */
+const FF_N = isMobile ? 45 : 90, ffBase = new Float32Array(FF_N*3), ffPh = new Float32Array(FF_N);
+for (let i = 0; i < FF_N; i++){ ffBase[i*3] = rnd(-9, 9); ffBase[i*3+1] = rnd(-5.5, 5); ffBase[i*3+2] = rnd(-7, 5); ffPh[i] = Math.random(); }
+const ffGeo = new THREE.BufferGeometry(); ffGeo.setAttribute('position', new THREE.BufferAttribute(ffBase, 3)); ffGeo.setAttribute('aPh', new THREE.BufferAttribute(ffPh, 1));
+const ffU = { uTime:{value:0}, uK:{value:0}, uPx:uniB.uPx, uMap:{value:glowTex} };
+const fireflies = new THREE.Points(ffGeo, new THREE.ShaderMaterial({ uniforms:ffU, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending, fog:false,
+  vertexShader:`uniform float uTime; uniform float uK; uniform float uPx; attribute float aPh; varying float vA;
+    void main(){
+      float T = uTime;
+      vec3 p = position + vec3(sin(T*(0.25 + aPh*0.2) + aPh*6.0)*1.3, cos(T*0.22 + aPh*9.0)*0.9 + sin(T*0.5 + aPh*5.0)*0.3, sin(T*0.27 + aPh*4.0)*1.1);
+      float b = pow(max(0.0, sin(T*(0.7 + aPh*0.9) + aPh*40.0)), 3.0);   // 一明一灭
+      vA = uK*(0.12 + 0.88*b);
+      vec4 mv = modelViewMatrix*vec4(p, 1.0); gl_Position = projectionMatrix*mv;
+      gl_PointSize = clamp((0.55 + b*1.2)*uPx/-mv.z, 2.0, 60.0);
+    }`,
+  fragmentShader:`uniform sampler2D uMap; varying float vA;
+    void main(){ float a = texture2D(uMap, gl_PointCoord).a*vA; if (a < 0.01) discard; gl_FragColor = vec4(vec3(0.78,1.0,0.35)*a*2.2, a); }` }));
+fireflies.frustumCulled = false; fireflies.visible = false; scene.add(fireflies);
 function initPermaSnow(){                                    // 雪夜：常驻的轻柔飘雪（每片雪花循环下落）
   for (let i = 0; i < SHOWER_N; i++){ shower.dl[i] = rnd(0, 30); shower.spd[i] = rnd(1.6, 3.6); shower.x0[i] = rnd(-18, 18); shower.z0[i] = rnd(-10, 6); shower.ph[i] = rnd(0, 6.28); }
   shower.t = 100; shower.on = false; shower.pts.visible = true;
@@ -2228,6 +2252,8 @@ function updateTheme(dt, t){
   const want = (skyIdx === themeIdx && themeIdx > 0 && !Intro.active) ? 1 : 0;
   skyU.uK.value += (want - skyU.uK.value) * (1 - Math.exp(-dt*2.2));
   skyU.uTime.value = t; sky.visible = skyU.uK.value > 0.003;
+  const ffOn = skyIdx === THEMES.length - 1 && skyU.uK.value > 0.003;                       // 萤火虫只在“萤火虫夏夜”里出现，跟着天空一起淡入淡出
+  fireflies.visible = ffOn; if (ffOn){ ffU.uK.value = skyU.uK.value; ffU.uTime.value = t; }
 }
 $('themeBtn').onclick = () => { setTheme((themeIdx + 1) % THEMES.length, true); carouselUserTouched(); };
 try { const ti = THEMES.findIndex(x => x.k === localStorage.getItem('theme')); if (ti > 0) setTheme(ti); } catch(e){}   // 回到上次选的主题（收礼人会被礼物里的主题覆盖）
