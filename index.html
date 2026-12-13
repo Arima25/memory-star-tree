@@ -2758,7 +2758,7 @@ function bxRender(){
       [['第一行：字母或数字，比如 KKY（最多 10 个）', 10], ['第二行：汉字，比如 天天开心（最多 8 个）', 8]].forEach(([ph, mx], k) => {
         const inp = document.createElement('input'); inp.className = 'cin'; inp.maxLength = mx; inp.placeholder = ph; inp.value = L.f[k] || '';
         inp.addEventListener('input', () => { L.f[k] = inp.value.replace(/[\r\n]+/g, ' '); }); inp.addEventListener('keydown', e => e.stopPropagation()); row.appendChild(inp); });
-      const h = document.createElement('div'); h.className = 'fn'; h.textContent = '收礼人会看到：雪地上有一根手指，一笔一笔把这两行字写出来。常用汉字按真实笔顺写，少见的字会用“刷过”的效果。'; row.appendChild(h);
+      const h = document.createElement('div'); h.className = 'fn'; h.textContent = '收礼人会看到：雪夜的雪地上，这两行字一个字一个字慢慢浮现出来，写完后被新雪轻轻盖住，再重新出现。'; row.appendChild(h);
     } else if (L.t === 'coupon'){                                   // 【新增】草莓券：券名 / 兑换内容 / 有效期，三个单行输入
       [['券名（最多 12 字）', 12], ['可兑换的内容，比如：一次草莓蛋糕约会（最多 60 字）', 60], ['有效期（最多 20 字）', 20]].forEach(([ph, mx], k) => {
         const inp = document.createElement('input'); inp.className = 'cin'; inp.maxLength = mx; inp.placeholder = ph; inp.value = L.f[k] || '';
@@ -2844,15 +2844,16 @@ function playSnowWrite(st, line1, line2){
   const rnd = (a, b) => a + Math.random() * (b - a);
 
   function layout(){
+    let ci = 0;
     const rows = [line1, line2].map(s => {                       // 每行先排成“单位坐标”（汉字格 1024 宽）
       const g = []; let x = 0;
       for (const ch0 of Array.from(String(s || '').trim())){
-        const ch = ch0.toUpperCase();
+        const ch = ch0.toUpperCase(), c = ci++;                  // c：第几个字（同一个字的笔画一起浮现）
         if (ch === ' '){ x += 420; continue; }
-        if (HW && HW[ch0]){ for (const m of HW[ch0]){ const p = []; for (let i = 0; i < m.length; i += 2) p.push([x + m[i], 900 - m[i+1]]); g.push({ p }); } x += 1060; continue; }
+        if (HW && HW[ch0]){ for (const m of HW[ch0]){ const p = []; for (let i = 0; i < m.length; i += 2) p.push([x + m[i], 900 - m[i+1]]); g.push({ p, c }); } x += 1060; continue; }
         const Lg = SNOW_LATIN[ch];
-        if (Lg){ let mx = 0; for (const s2 of Lg) for (const q of s2) mx = Math.max(mx, q[0]); for (const s2 of Lg) g.push({ raw: 1, p: s2.map(([a, b]) => [x + a*64, 192 + b*64]) }); x += mx*64 + 170; continue; }
-        g.push({ fb: ch0, x }); x += 1060;                       // 没有笔顺的字：刷过的效果
+        if (Lg){ let mx = 0; for (const s2 of Lg) for (const q of s2) mx = Math.max(mx, q[0]); for (const s2 of Lg) g.push({ raw: 1, c, p: s2.map(([a, b]) => [x + a*64, 192 + b*64]) }); x += mx*64 + 170; continue; }
+        g.push({ fb: ch0, x, c }); x += 1060;                    // 没有笔顺数据的字：整个字浮现
       }
       return { g, w: Math.max(1, x - 130) };
     });
@@ -2862,21 +2863,22 @@ function playSnowWrite(st, line1, line2){
     const sc = [has1 ? sc1 : 0, has2 ? sc2 : 0], hs = sc.map(s => 1024*s);
     const totalH = (has1 ? hs[0] : 0) + (has2 ? hs[1] : 0) + (has1 && has2 ? .22*hs[1] : 0);
     let top = H*.47 - totalH/2; items = []; fw = Math.max(6, Math.min(22, (has2 ? sc2 : sc1) * 92));
-    const speed = 1024 * (has2 ? sc2 : sc1) * 2.1; let t = .5;
+    const FADE = 1.8, GAP = .85; let t = .6, lastC = -1, tc = 0;     // 一个字用 1.8 秒从雪里浮现，下一个字晚 0.85 秒
     rows.forEach((r, ri) => {
       if (!sc[ri]) return;
       const ox = (W - r.w*sc[ri]) / 2;
       for (const it of r.g){
+        if (it.c !== lastC){ lastC = it.c; tc = t; t += GAP; }
         if (it.p){
           const base = it.p.length < 2 ? [it.p[0], [it.p[0][0] + .1, it.p[0][1]]] : it.p;
-          let pts = (it.raw ? base : snowSmooth(base)).map(([x, y]) => [ox + x*sc[ri], top + y*sc[ri]]);
+          const pts = (it.raw ? base : snowSmooth(base)).map(([x, y]) => [ox + x*sc[ri], top + y*sc[ri]]);
           const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i-1] + Math.hypot(pts[i][0] - pts[i-1][0], pts[i][1] - pts[i-1][1]));
-          const dur = Math.max(.12, cum[cum.length-1] / speed); items.push({ pts, cum, len: cum[cum.length-1], t0: t, t1: t + dur }); t += dur + .14;
-        } else { const size = hs[ri]*.9; items.push({ fb: it.fb, x: ox + it.x*sc[ri], y: top + hs[ri]*.05, size, t0: t, t1: t + .9 }); t += 1.05; }
+          items.push({ pts, cum, len: cum[cum.length-1], t0: tc, t1: tc + FADE });
+        } else items.push({ fb: it.fb, x: ox + it.x*sc[ri], y: top + hs[ri]*.05, size: hs[ri]*.9, t0: tc, t1: tc + FADE });
       }
       top += hs[ri] + .22*hs[1];
     });
-    total = t;
+    total = t + FADE;
   }
   function mkBg(){
     bg.width = cv.width; bg.height = cv.height; const b = bg.getContext('2d'); b.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -2930,19 +2932,21 @@ function playSnowWrite(st, line1, line2){
     if (t > cycle){ restart(); t = 0; }
     ctx.clearRect(0, 0, W, H); ctx.drawImage(bg, 0, 0, W, H);
     const cvr = t > total + hold ? Math.min(1, (t - total - hold) / cover) : 0;     // 末尾：新雪慢慢盖住字迹
-    let cur = null, ck = 0;
+    ctx.globalAlpha = 1 - cvr; ctx.drawImage(groove, 0, 0, W, H); ctx.globalAlpha = 1;
     for (const it of items){
       if (t >= it.t1){ if (!it.baked){ cut(gx, it, 1); it.baked = true; } }
-      else if (t >= it.t0){ cur = it; ck = (t - it.t0) / (it.t1 - it.t0); ck = ck*ck*(3 - 2*ck)*.35 + ck*.65; }
+      else if (t >= it.t0){                                       // 正在浮现的字：慢慢从雪里“压”出来，周围飘起几粒雪粉
+        const k = (t - it.t0) / (it.t1 - it.t0), e = k*k*(3 - 2*k);
+        ctx.globalAlpha = (1 - cvr) * e; cut(ctx, it, 1); ctx.globalAlpha = 1;
+        if (Math.random() < .35){ const q = it.pts ? it.pts[(Math.random()*it.pts.length) | 0] : [it.x + rnd(0, it.size), it.y + rnd(0, it.size)];
+          puffs.push({ x: q[0] + rnd(-fw, fw), y: q[1] + rnd(-fw, fw), vx: rnd(-10, 10), vy: rnd(-34, -8), life: rnd(.8, 1.5), age: 0, r: rnd(1, 2.6) }); }
+      }
     }
-    ctx.globalAlpha = 1 - cvr; ctx.drawImage(groove, 0, 0, W, H); ctx.globalAlpha = 1;
-    if (cur){ cut(ctx, cur, ck); [tipX, tipY] = tipAt(cur, ck); if (Math.random() < .8) puffs.push({ x: tipX + rnd(-fw, fw), y: tipY + rnd(-fw*.3, fw*.6), vx: rnd(-26, 26), vy: rnd(-46, -8), life: rnd(.5, .9), age: 0, r: rnd(1, 2.6) }); }
-    else if (!tipX && items.length){ const f = items[0].pts ? items[0].pts[0] : [items[0].x, items[0].y]; tipX = f[0]; tipY = f[1]; }
-    for (let i = puffs.length - 1; i >= 0; i--){                 // 指尖扬起的雪粉
+    for (let i = puffs.length - 1; i >= 0; i--){                 // 雪粉
       const p = puffs[i]; p.age += dt; if (p.age > p.life){ puffs.splice(i, 1); continue; }
-      p.x += p.vx*dt; p.y += p.vy*dt; p.vy += 60*dt; ctx.fillStyle = `rgba(255,255,255,${.85*(1 - p.age/p.life)})`; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.3); ctx.fill();
+      p.x += p.vx*dt; p.y += p.vy*dt; ctx.fillStyle = `rgba(255,255,255,${.9*(1 - p.age/p.life)})`; ctx.shadowColor = 'rgba(140,160,210,.8)'; ctx.shadowBlur = 4; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.3); ctx.fill();
     }
-    const fa = t < .3 ? t/.3 : t > total ? Math.max(0, 1 - (t - total)/.7) : 1; finger(ctx, tipX, tipY, fa);
+    ctx.shadowBlur = 0;
     const sp = 1 + cvr*1.6;                                      // 飘雪（盖雪阶段更密更快）
     for (const f of flakes){
       f.y += f.vy*sp*dt; f.x += Math.sin(now/900 + f.ph)*14*dt; if (f.y > H + 6){ f.y = -6; f.x = rnd(0, W); }
