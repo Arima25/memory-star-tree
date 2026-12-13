@@ -402,6 +402,7 @@
           <label class="inline"><input type="checkbox" data-f="pink" checked> 粉色爱心树</label><label class="inline"><input type="checkbox" data-f="berry" checked> 粒子草莓</label><label class="inline"><input type="checkbox" data-f="text" checked> 粒子文字</label>
           <label class="inline"><input type="checkbox" data-f="bouquet" checked> 花束</label></div>
         <div class="chips" style="margin-top:6px"><button type="button" class="btn" id="shFriend">朋友版（只留圣诞树和花束）</button><button type="button" class="btn" id="shAllForms">全选</button></div></div>
+      <p id="shBoxHint" style="margin:0;font-size:12px;line-height:1.8;color:#ffe9a8"></p>
       <p style="margin:0;opacity:.65;font-size:12px;line-height:1.8">已上传的自选音乐会随礼物发送；没有自选音乐时使用默认曲目。</p>
       <label class="inline"><input type="checkbox" id="shLock"> 设置解锁时间（到时间才能打开，不勾选则随时可看）</label>
       <input type="datetime-local" id="shLockAt" style="display:none">
@@ -3009,6 +3010,8 @@ function openShare(){
   $('shFrom').value = $('shFrom').value || localStorage.getItem('lastFrom') || '';
   setStarName($('shTo').value);
   $('shResult').hidden = true; renderStarters();
+  const bh = boxGifts.map((g, i) => g.length ? `盒子 ${i+1}：` + g.map(L => (L.t === 'snow' ? `❄ 雪地写字「${L.f.filter(Boolean).join(' ')}」` : BX_TYPE_NAME[L.t])).join(' → ') : '').filter(Boolean);   // 【新增】提示：哪些礼物盒里放了东西
+  $('shBoxHint').textContent = bh.length ? '🎁 会随礼物一起送出：' + bh.join('；') + '。收礼人点树下发光的盒子就能拆。' : '🎁 树下 6 个礼物盒现在都是空的（想放惊喜，先点“礼物盒”）。';
   $('sharePanel').classList.remove('hide');
 }
 $('share').onclick = openShare;
