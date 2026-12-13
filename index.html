@@ -289,6 +289,7 @@
   <button id="shapeBtn" class="btn">形态：圣诞树</button>
   <button id="boxBtn" class="btn">礼物盒</button>
   <button id="dreamBtn" class="btn">梦幻圣诞</button>
+  <button id="themeBtn" class="btn">氛围：自动</button>
   <button id="share" class="btn">分享</button>
   <button id="inboxBtn" class="btn">回信</button>
   <button id="replyNow" class="btn">写回信</button>
@@ -1058,20 +1059,27 @@ shower.geo = new THREE.BufferGeometry(); shower.attr = new THREE.BufferAttribute
 shower.pts = new THREE.Points(shower.geo, new THREE.PointsMaterial({ color:0xffffff, size:0.42, map:glowTex, transparent:true, opacity:1, depthWrite:false, sizeAttenuation:true, fog:false }));
 shower.pts.frustumCulled = false; shower.pts.visible = false; scene.add(shower.pts);
 function updateShower(dt, t){
-  if (!shower.on) return;
+  if (!shower.on && !shower.perma){ if (shower.pts.visible) shower.pts.visible = false; return; }
   const T = (shower.t += dt);
-  if (T > shower.dur){ shower.on = false; shower.pts.visible = false; return; }
+  if (!shower.perma && T > shower.dur){ shower.on = false; shower.pts.visible = false; return; }
+  if (shower.boost > 0) shower.boost -= dt;
+  const lim = shower.perma && !(shower.boost > 0) ? Math.floor(SHOWER_N*0.45) : SHOWER_N;     // 雪夜常驻时只用一部分雪花；挥手时全部放出
   for (let i = 0; i < SHOWER_N; i++){
-    const tt = T - shower.dl[i], y = 16 - tt*shower.spd[i];
-    if (tt < 0 || y < -16){ shower.pos[i*3+1] = -100; continue; }
+    if (i >= lim){ shower.pos[i*3+1] = -100; continue; }
+    const tt = T - shower.dl[i]; let y = 16 - tt*shower.spd[i];
+    if (shower.perma) y = 16 - (Math.max(tt, 0)*shower.spd[i]) % 32;                          // 雪夜：循环下落
+    else if (tt < 0 || y < -16){ shower.pos[i*3+1] = -100; continue; }
     shower.pos[i*3] = shower.x0[i] + Math.sin(T*0.9 + shower.ph[i])*0.7; shower.pos[i*3+1] = y; shower.pos[i*3+2] = shower.z0[i];
   }
   shower.attr.needsUpdate = true;
 }
 function waveBurst(){
   const now = performance.now(); if (now - shower.last < 3500) return; shower.last = now;
-  for (let i = 0; i < SHOWER_N; i++){ shower.dl[i] = rnd(0, 2.4); shower.spd[i] = rnd(4.5, 8.5); shower.x0[i] = rnd(-16, 16); shower.z0[i] = rnd(-10, 6); shower.ph[i] = rnd(0, 6.28); }
-  shower.t = 0; shower.on = true; shower.pts.visible = true;
+  if (shower.perma) shower.boost = 5;                                                          // 雪夜里挥手：雪突然变大 5 秒
+  else {
+    for (let i = 0; i < SHOWER_N; i++){ shower.dl[i] = rnd(0, 2.4); shower.spd[i] = rnd(4.5, 8.5); shower.x0[i] = rnd(-16, 16); shower.z0[i] = rnd(-10, 6); shower.ph[i] = rnd(0, 6.28); }
+    shower.t = 0; shower.on = true; shower.pts.visible = true;
+  }
   space.shower = 4.5; space.meteors.forEach((m, i) => { if (m.life <= 0) m.wait = i*0.25; });   // 流星立刻开始，落完很快再来
   navigator.vibrate?.(20);
 }
@@ -2151,6 +2159,80 @@ const BACKDROPS = {
     { bg:[0.004,0.012,0.060], glow:[0.30,0.50,1.00], gl:0.12, dust:[0.80,0.88,1.00] } ],
   intro: { bg:[0,0,0], glow:[1,0.8,0.5], gl:0.0, dust:[0.92,0.95,1.0] }   // 开场动画：纯黑
 };
+/* ============ 【新增】全局氛围主题：极光 / 星云 / 雪夜 / 黄昏 ============
+ * 一个罩住整个场景的天空球（背面渲染、加色混合、画在所有东西最后面），片元着色器按主题画出天空；和“每个形态自己的夜空”叠加：
+ * 选了主题后，形态夜空的底色压成近黑、光晕减弱，让主题天空当主角。切换时先淡出旧天空再淡入新天空（约 1.5 秒）。
+ * 想调某个主题的颜色 / 亮度：改下面着色器里对应的 if 分支；想加新主题：THEMES 加一项 + 着色器加一个分支。
+ * 雪夜还会常驻一层轻柔的飘雪（复用挥手飘雪的那批雪花）。主题选择存在浏览器里（localStorage），分享礼物时带上 th 字段。 */
+const THEMES = [ { k:'auto', name:'自动' }, { k:'aurora', name:'极光' }, { k:'nebula', name:'星云' }, { k:'snow', name:'雪夜' }, { k:'dusk', name:'黄昏' } ];
+let themeIdx = 0, skyIdx = 0;
+const skyU = { uTime:{value:0}, uK:{value:0}, uTheme:{value:1} };
+const sky = new THREE.Mesh(new THREE.SphereGeometry(70, 32, 16), new THREE.ShaderMaterial({
+  uniforms:skyU, side:THREE.BackSide, transparent:true, depthWrite:false, depthTest:false, blending:THREE.AdditiveBlending, fog:false,
+  vertexShader:`varying vec3 vW; void main(){ vW = (modelMatrix*vec4(position,1.0)).xyz; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+  fragmentShader:`uniform float uTime; uniform float uK; uniform float uTheme; varying vec3 vW;
+    float hh(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
+    float nn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(hh(i), hh(i+vec2(1.0,0.0)), f.x), mix(hh(i+vec2(0.0,1.0)), hh(i+vec2(1.0,1.0)), f.x), f.y); }
+    float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 4; i++){ s += a*nn(p); p = p*2.03 + vec2(1.7,9.2); a *= 0.5; } return s; }
+    void main(){
+      vec3 d = normalize(vW - cameraPosition);
+      vec2 p = d.xy / max(0.3, -d.z);                       // 近似屏幕坐标（y 向上，视口半高约 0.52）
+      float T = uTime; vec3 col = vec3(0.0);
+      if (uTheme < 1.5){                                    // 极光：三层飘动的绿 → 紫光幕
+        float x = p.x*1.5;
+        for (int k = 0; k < 3; k++){
+          float fk = float(k);
+          float y0 = 0.10 + 0.13*fk + 0.10*sin(x*1.2 + T*0.22 + fk*2.1) + 0.07*fbm(vec2(x*1.1 + fk*7.0, T*0.07));
+          float dy = p.y - y0;
+          float prof = smoothstep(-0.03, 0.02, dy) * exp(-max(dy, 0.0)*3.2);
+          float streak = 0.35 + 0.9*fbm(vec2(x*5.0 + fk*3.0 + sin(T*0.1 + fk)*1.5, T*0.06 + fk));
+          vec3 c = mix(vec3(0.10,1.00,0.55), vec3(0.55,0.30,1.00), clamp(dy*2.4, 0.0, 1.0));
+          col += c * prof * streak * (0.34 - 0.07*fk);
+        }
+      } else if (uTheme < 2.5){                             // 星云：紫蓝云团 + 粉色亮部，缓慢流动
+        vec2 q = p*1.5;
+        float n1 = fbm(q + vec2(T*0.015, 0.0)), n2 = fbm(q*1.9 - vec2(0.0, T*0.012) + 5.0);
+        col = mix(vec3(0.30,0.08,0.50), vec3(0.06,0.25,0.62), n2) * smoothstep(0.30, 0.80, n1) * 0.75;
+        col += vec3(0.95,0.28,0.55) * pow(n1*n2*1.6, 3.0) * 0.6;
+        col *= 1.7;
+      } else if (uTheme < 3.5){                             // 雪夜：冷蓝灰天空 + 低处薄雾 + 右上方的月光
+        float t = clamp((p.y + 0.55)/1.1, 0.0, 1.0);
+        col = mix(vec3(0.11,0.17,0.27), vec3(0.015,0.03,0.09), t);
+        col += vec3(0.10,0.14,0.20) * fbm(vec2(p.x*1.6 + T*0.02, p.y*2.0)) * (1.0 - t) * 0.9;
+        col += vec3(0.45,0.58,0.85) * exp(-length(p - vec2(0.55,0.36))*5.0) * 0.5;
+        col *= 0.5;
+      } else {                                              // 黄昏：靛蓝 → 紫 → 橘红的渐变天空，低处有落日余晖和薄云
+        float t = clamp((p.y + 0.55)/1.1, 0.0, 1.0);
+        vec3 low = vec3(0.60,0.22,0.10), mid = vec3(0.30,0.09,0.28), high = vec3(0.03,0.04,0.17);
+        col = mix(low, mid, smoothstep(0.0, 0.5, t)); col = mix(col, high, smoothstep(0.42, 1.0, t));
+        col += vec3(0.60,0.28,0.10) * exp(-length((p - vec2(0.0,-0.34))*vec2(0.8,1.4))*2.6) * 0.55;
+        col += vec3(0.45,0.16,0.22) * smoothstep(0.52, 0.88, fbm(vec2(p.x*1.4 + T*0.01, p.y*5.0))) * 0.16 * (1.0 - t);
+        col *= 0.62;
+      }
+      col = col*uK + (hh(gl_FragCoord.xy + T) - 0.5)/200.0*uK;   // 加一点抖动，避免渐变出现色带
+      gl_FragColor = vec4(col, 1.0);
+    }` }));
+sky.renderOrder = -20; sky.frustumCulled = false; sky.visible = false; scene.add(sky);
+function initPermaSnow(){                                    // 雪夜：常驻的轻柔飘雪（每片雪花循环下落）
+  for (let i = 0; i < SHOWER_N; i++){ shower.dl[i] = rnd(0, 30); shower.spd[i] = rnd(1.6, 3.6); shower.x0[i] = rnd(-18, 18); shower.z0[i] = rnd(-10, 6); shower.ph[i] = rnd(0, 6.28); }
+  shower.t = 100; shower.on = false; shower.pts.visible = true;
+}
+function setTheme(i, user){
+  themeIdx = i; const th = THEMES[i];
+  $('themeBtn').textContent = '氛围：' + th.name;
+  shower.perma = th.k === 'snow'; if (shower.perma) initPermaSnow();
+  if (user && !R.on){ try { localStorage.setItem('theme', th.k); } catch(e){} }
+}
+function updateTheme(dt, t){
+  if (skyIdx !== themeIdx && skyU.uK.value < 0.02){ skyIdx = themeIdx; if (skyIdx > 0) skyU.uTheme.value = skyIdx; }   // 旧天空淡出后再换新的
+  const want = (skyIdx === themeIdx && themeIdx > 0 && !Intro.active) ? 1 : 0;
+  skyU.uK.value += (want - skyU.uK.value) * (1 - Math.exp(-dt*2.2));
+  skyU.uTime.value = t; sky.visible = skyU.uK.value > 0.003;
+}
+$('themeBtn').onclick = () => { setTheme((themeIdx + 1) % THEMES.length, true); carouselUserTouched(); };
+try { const ti = THEMES.findIndex(x => x.k === localStorage.getItem('theme')); if (ti > 0) setTheme(ti); } catch(e){}   // 回到上次选的主题（收礼人会被礼物里的主题覆盖）
+const themeBd = { bg:[0.003,0.004,0.010], glow:[1,1,1], gl:0, dust:[1,1,1] };   // 选了主题时的“形态夜空”：底色近黑，光晕减弱
+
 const backdrop = { cur:{ bg:[0,0,0], glow:[1,1,1], gl:0, dust:[0.92,0.95,1.0] }, sprite:null };
 backdrop.sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map:glowTex, color:0xffffff, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending, opacity:0, fog:false }));
 backdrop.sprite.position.set(0, -0.3, -16); backdrop.sprite.scale.set(46, 40, 1); backdrop.sprite.renderOrder = -2; scene.add(backdrop.sprite);
@@ -2165,7 +2247,8 @@ function backdropKey(){
   return BACKDROPS.tree;
 }
 function updateBackdrop(dt){
-  const T = backdropKey(), C = backdrop.cur, k = 1 - Math.exp(-dt*1.8);        // 约 1.5 秒追上目标
+  let T = backdropKey(); const C = backdrop.cur, k = 1 - Math.exp(-dt*1.8);        // 约 1.5 秒追上目标
+  if (themeIdx > 0 && !Intro.active){ themeBd.glow = T.glow; themeBd.gl = T.gl*0.3; themeBd.dust = T.dust; T = themeBd; }   // 【新增】全局氛围主题：底色近黑、光晕减弱
   for (const key of ['bg', 'glow', 'dust']) for (let i=0;i<3;i++) C[key][i] += (T[key][i] - C[key][i])*k;
   C.gl += (T.gl - C.gl)*k;
   scene.background.setRGB(C.bg[0], C.bg[1], C.bg[2]); scene.fog.color.setRGB(C.bg[0], C.bg[1], C.bg[2]);
@@ -2311,7 +2394,7 @@ function frame(){
   if (styleB) styleB.aurora.material.uniforms.uAmt.value += ((style==='B' ? 1 : 0) - styleB.aurora.material.uniforms.uAmt.value) * (1 - Math.exp(-dt*1.5));
   if (S.p !== lastP || S.p < 1 || S.shapeE !== lastShape || rp !== lastRP){ updateOrnaments(S.p); lastP = S.p; lastShape = S.shapeE; lastRP = rp; }
 
-  updateSnow(dt, t); updateShower(dt, t); updateBackground(dt); updateSpace(dt, t); updateBackdrop(dt); updateCarousel(dt); updateBoxes(t);
+  updateSnow(dt, t); updateShower(dt, t); updateBackground(dt); updateSpace(dt, t); updateBackdrop(dt); updateTheme(dt, t); updateCarousel(dt); updateBoxes(t);
   // 有名字时：抵消树的自转（星星是树的子节点），只在正面左右小幅摆动，保证名字始终朝向观众
   star.rotation.y = starName ? Math.sin(t*0.7)*0.4 - treeGroup.rotation.y : star.rotation.y + dt*1.3;
   star.scale.setScalar(Math.max(0.001, (0.55 + 0.45*e) * (style === 'X' ? 1.0*(1 + Math.sin(t*1.4)*0.09) : (1 + Math.sin(t*3)*0.06)) * (1 - Math.max(S.shapeE, rp)) * (Intro.active ? Intro.starK : 1)));   // 变成爱心 / 玫瑰 / 粉色树后树顶星星淡出
@@ -2797,7 +2880,7 @@ async function createGift(){
       }
       if (out.length) hasBox = true; gdata.push(out);
     }
-    const data = { v:2, s:hasBox ? 'A' : style, h: hasBox ? 0 : (style === 'A' ? (S.textTarget ? 5 : S.berryTarget ? 4 : S.pinkTarget ? 3 : S.roseTarget ? 2 : S.shapeTarget) : 0), to, from, letter, unlock, rs: roseStyle, p:items, ...(hasBox ? { g: gdata } : {}), music:!!Music.file, dm:!!DreamMusic.file, im:!!IntroMusic.file, tx: wantText(), ...(cfList ? { cf: cfList } : {}), ...(loveTxt ? { lv: loveTxt } : {}) };   // dm：有梦幻圣诞专属音乐（p[i].d：该照片是否出现在梦幻圣诞里）   // h：作者最后停在的形态（0 树 / 1 爱心 / 2 玫瑰 / 3 粉色爱心树）
+    const data = { v:2, s:hasBox ? 'A' : style, h: hasBox ? 0 : (style === 'A' ? (S.textTarget ? 5 : S.berryTarget ? 4 : S.pinkTarget ? 3 : S.roseTarget ? 2 : S.shapeTarget) : 0), to, from, letter, unlock, rs: roseStyle, p:items, ...(hasBox ? { g: gdata } : {}), music:!!Music.file, dm:!!DreamMusic.file, im:!!IntroMusic.file, tx: wantText(), ...(themeIdx > 0 ? { th: THEMES[themeIdx].k } : {}), ...(cfList ? { cf: cfList } : {}), ...(loveTxt ? { lv: loveTxt } : {}) };   // dm：有梦幻圣诞专属音乐（p[i].d：该照片是否出现在梦幻圣诞里）   // h：作者最后停在的形态（0 树 / 1 爱心 / 2 玫瑰 / 3 粉色爱心树）
     const r = await fetch(`${SB_URL}/rest/v1/gifts`, { method:'POST', headers: sbHeaders({'Content-Type':'application/json', Prefer:'return=minimal'}),
       body: JSON.stringify({ id: gid, owner_hash: await sha256hex(okey), data }) });
     if (!r.ok) throw new Error('gift ' + r.status);
@@ -2969,6 +3052,7 @@ async function loadShared(){
     R.love = typeof data.lv === 'string' && data.lv.trim() ? data.lv.slice(0, 12) : null;   // 【新增】指尖比心弹出的话；旧礼物没有这个字段 = 不弹
     R.text = typeof data.tx === 'string' && data.tx.trim() ? data.tx.slice(0, 40) : null;   // 【新增】粒子文字；旧礼物没有 = 收礼人没有文字形态
     if (R.text) buildText(R.text);
+    { const ti = THEMES.findIndex(x => x.k === data.th); setTheme(ti > 0 ? ti : 0); }          // 【新增】送礼人选的氛围主题；旧礼物没有 = 自动
     R.forms = Array.isArray(data.cf) ? new Set(data.cf.filter(f => FORM_KEYS.includes(f))) : null;   // 【新增】送礼人开放的形态
     const okF = f => !R.forms || R.forms.has(f);
     if (['B', 'L', 'S', 'X', 'F'].includes(data.s) && (data.s !== 'F' || okF('bouquet'))) setStyle(data.s);   // 树形 / 形态与送礼人一致
@@ -3064,6 +3148,7 @@ addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
   if (k === 's') addShake(1);                                // 桌面测试摇一摇
   if (k === 'h') toggleShape();                              // H：圣诞树 → 爱心 → 花束 → 圣诞树
+  if (k === 'm') $('themeBtn').click();                     // 【新增】M：切换氛围主题
   if (k === 'w') waveBurst();                               // 【新增】W：飘雪 + 流星雨（和挥手手势一样）
   if (k === 'r') toForm('rose');                            // 【新增】R：粒子玫瑰
   if (k === 'b') toForm('berry');                           // 【新增】B：粒子草莓
