@@ -46,6 +46,7 @@
   #bxStage .bxcard{max-width:min(560px,90vw);max-height:76vh;overflow:auto;white-space:pre-wrap;text-align:left;line-height:2;letter-spacing:.12em;font-size:17px;
     padding:28px 26px;border:1px solid var(--gold-soft);background:linear-gradient(160deg,rgba(60,10,16,.9),rgba(14,8,2,.95));color:#fff3c0;box-shadow:0 0 40px rgba(255,215,0,.18)}
   #bxStage .bxnote{font-size:60px;animation:fadeP 2s infinite}
+  #bxStage canvas.snowc{position:absolute;inset:0;width:100%;height:100%;cursor:pointer}   /* 【新增】雪地写字 */
   /* 【新增】指尖比心特效：粉色光晕 + 中央大爱心 + 一群爱心向上飘 */
   .hlove{position:fixed;left:50%;top:60%;z-index:9;pointer-events:none;white-space:nowrap;font-size:min(11vw,60px);letter-spacing:.3em;text-indent:.3em;color:#fff;
     text-shadow:0 0 12px rgba(255,90,140,1),0 0 30px rgba(255,70,120,.9),0 0 60px rgba(255,120,160,.6);transform:translateX(-50%);opacity:0;animation:hlove 3.8s ease-out forwards}
@@ -319,7 +320,7 @@
     <div class="bxtabs" id="bxTabs"></div>
     <div id="bxLayers"></div>
     <div class="bxadd"><span>添加一层：</span>
-      <select id="bxType"><option value="text">文字卡片</option><option value="coupon">🍓 草莓券</option><option value="image">图片</option><option value="gif">GIF 动图</option><option value="video">视频（≤25MB）</option><option value="audio">音乐 / 声音（≤25MB）</option></select>
+      <select id="bxType"><option value="text">文字卡片</option><option value="coupon">🍓 草莓券</option><option value="snow">❄ 雪地写字</option><option value="image">图片</option><option value="gif">GIF 动图</option><option value="video">视频（≤25MB）</option><option value="audio">音乐 / 声音（≤25MB）</option></select>
       <button class="btn" id="bxAdd">添加</button><button class="btn" id="bxPreview">预览这个盒子</button><button class="btn" id="bxDone">完成</button></div>
   </div>
 </div>
@@ -2727,11 +2728,11 @@ function renderStarters(){
  * 数据：data.g = [ 盒子0的层[], 盒子1的层[], … ]；每层 {t:'text'|'image'|'gif'|'video'|'audio', c:文字}。
  * 文件层上传到存储桶 gifts/<编号>/b<盒子号>_<层号>。收礼人点盒子 → 按层顺序拆：视频 / 音乐播完（或点“继续”）进入下一层，最后一层停留，就是真正的礼物。 */
 const BX_MAX_LAYERS = 4, BX_TEXT_MAX = 500, BX_MB = 25;
-const BX_TYPE_NAME = { text:'文字卡片', coupon:'草莓券', image:'图片', gif:'GIF 动图', video:'视频', audio:'音乐 / 声音' };
+const BX_TYPE_NAME = { text:'文字卡片', coupon:'草莓券', snow:'雪地写字', image:'图片', gif:'GIF 动图', video:'视频', audio:'音乐 / 声音' };
 let bxCur = 0, bxPendingType = null;
 function bxLayersOf(i){                                           // 统一成 {t,text,url}：作者读本地文件，收礼人读云端链接
   if (R.on) return (R.boxes && R.boxes[i]) || [];
-  return boxGifts[i].map(L => ({ t:L.t, text: L.t === 'coupon' ? L.f.join('\n') : L.text, url:L.url }));
+  return boxGifts[i].map(L => ({ t:L.t, text: (L.t === 'coupon' || L.t === 'snow') ? L.f.join('\n') : L.text, url:L.url }));
 }
 /* ---- 编辑器 ---- */
 function bxRender(){
@@ -2752,6 +2753,11 @@ function bxRender(){
     if (L.t === 'text'){
       const ta = document.createElement('textarea'); ta.maxLength = BX_TEXT_MAX; ta.value = L.text || ''; ta.placeholder = '写下你想放进礼物里的话…（最多 500 字）';
       ta.addEventListener('input', () => { L.text = ta.value; }); ta.addEventListener('keydown', e => e.stopPropagation()); row.appendChild(ta);
+    } else if (L.t === 'snow'){                                     // 【新增】雪地写字：两行字（第一行字母 / 数字，第二行汉字）
+      [['第一行：字母或数字，比如 KKY（最多 10 个）', 10], ['第二行：汉字，比如 天天开心（最多 8 个）', 8]].forEach(([ph, mx], k) => {
+        const inp = document.createElement('input'); inp.className = 'cin'; inp.maxLength = mx; inp.placeholder = ph; inp.value = L.f[k] || '';
+        inp.addEventListener('input', () => { L.f[k] = inp.value.replace(/[\r\n]+/g, ' '); }); inp.addEventListener('keydown', e => e.stopPropagation()); row.appendChild(inp); });
+      const h = document.createElement('div'); h.className = 'fn'; h.textContent = '收礼人会看到：雪地上有一根手指，一笔一笔把这两行字写出来。常用汉字按真实笔顺写，少见的字会用“刷过”的效果。'; row.appendChild(h);
     } else if (L.t === 'coupon'){                                   // 【新增】草莓券：券名 / 兑换内容 / 有效期，三个单行输入
       [['券名（最多 12 字）', 12], ['可兑换的内容，比如：一次草莓蛋糕约会（最多 60 字）', 60], ['有效期（最多 20 字）', 20]].forEach(([ph, mx], k) => {
         const inp = document.createElement('input'); inp.className = 'cin'; inp.maxLength = mx; inp.placeholder = ph; inp.value = L.f[k] || '';
@@ -2773,6 +2779,7 @@ $('bxAdd').onclick = () => {
   if (layers.length >= BX_MAX_LAYERS) return toast(`每个盒子最多 ${BX_MAX_LAYERS} 层`);
   if (t === 'text'){ layers.push({ t, text:'' }); bxRender(); return; }
   if (t === 'coupon'){ layers.push({ t, f:['草莓券', '', '永久有效'] }); bxRender(); return; }
+  if (t === 'snow'){ layers.push({ t, f:['KKY', '天天开心'] }); bxRender(); return; }
   bxPendingType = t; const inp = $('bxFile');
   inp.accept = t === 'image' ? 'image/*' : t === 'gif' ? 'image/gif' : t === 'video' ? 'video/mp4,video/webm,video/quicktime' : 'audio/*';
   inp.click();
@@ -2793,6 +2800,160 @@ $('bxFile').onchange = async e => {
     layers.push({ t, blob, name:f.name.slice(0, 40), url:URL.createObjectURL(blob) }); bxRender();
   } catch(err){ console.warn(err); toast('这个文件读不出来，换一个试试'); }
 };
+
+/* ---- 【新增】雪地写字：一根手指在雪地上一笔一笔写出两行字 ----
+ * 汉字笔顺数据：assets/hw.json（来自开源的 hanzi-writer-data，只取每笔的中心线，常用字约 230 个，用到时才下载）；
+ * 字母 / 数字的笔画在下面 SNOW_LATIN 里手工定义（6×10 的格子）。没有笔顺的字会用“刷过”的效果。
+ * 画法：背景雪面（一次性画好）+ 已写完的刻痕（画好存起来）+ 正在写的这一笔（每帧画）+ 手指 + 飘雪。 */
+const SNOW_LATIN = {
+  A:[[[0,10],[3,0],[6,10]],[[1.2,6.5],[4.8,6.5]]], B:[[[0,0],[0,10]],[[0,0],[4,0],[5.5,1],[5.5,3.5],[4,5],[0,5]],[[4,5],[5.8,6],[5.8,9],[4,10],[0,10]]],
+  C:[[[6,2],[5,.6],[3,0],[1.2,1],[.2,3.5],[.2,6.5],[1.2,9],[3,10],[5,9.4],[6,8]]], D:[[[0,0],[0,10]],[[0,0],[3.5,0],[5.5,2],[6,5],[5.5,8],[3.5,10],[0,10]]],
+  E:[[[6,0],[0,0],[0,10],[6,10]],[[0,5],[4.5,5]]], F:[[[6,0],[0,0],[0,10]],[[0,5],[4.5,5]]],
+  G:[[[6,2],[5,.6],[3,0],[1.2,1],[.2,3.5],[.2,6.5],[1.2,9],[3,10],[5.2,9.2],[6,7],[6,5.2],[3.5,5.2]]], H:[[[0,0],[0,10]],[[6,0],[6,10]],[[0,5],[6,5]]],
+  I:[[[3,0],[3,10]],[[1,0],[5,0]],[[1,10],[5,10]]], J:[[[5,0],[5,7.5],[4,9.6],[2.5,10],[1,9],[.5,7.5]]],
+  K:[[[0,0],[0,10]],[[6,0],[0,6]],[[2.2,4],[6,10]]], L:[[[0,0],[0,10],[5.5,10]]], M:[[[0,10],[0,0],[3,6],[6,0],[6,10]]], N:[[[0,10],[0,0],[6,10],[6,0]]],
+  O:[[[3,0],[1,.8],[.2,3],[.2,7],[1,9.2],[3,10],[5,9.2],[5.8,7],[5.8,3],[5,.8],[3,0]]], P:[[[0,10],[0,0],[4,0],[5.6,1.2],[5.6,3.8],[4,5],[0,5]]],
+  Q:[[[3,0],[1,.8],[.2,3],[.2,7],[1,9.2],[3,10],[5,9.2],[5.8,7],[5.8,3],[5,.8],[3,0]],[[3.8,7.5],[6,10.5]]], R:[[[0,10],[0,0],[4,0],[5.6,1.2],[5.6,3.8],[4,5],[0,5]],[[3,5],[6,10]]],
+  S:[[[5.6,1.6],[4.4,.3],[2.8,0],[1,.6],[.4,2.4],[1.4,4.2],[4.4,5.6],[5.6,7.4],[5,9.3],[3.2,10],[1.4,9.6],[.2,8]]], T:[[[0,0],[6,0]],[[3,0],[3,10]]],
+  U:[[[0,0],[0,7],[1,9.2],[3,10],[5,9.2],[6,7],[6,0]]], V:[[[0,0],[3,10],[6,0]]], W:[[[0,0],[1.5,10],[3,3.5],[4.5,10],[6,0]]], X:[[[0,0],[6,10]],[[6,0],[0,10]]],
+  Y:[[[0,0],[3,5.5]],[[6,0],[3,5.5],[3,10]]], Z:[[[0,0],[6,0],[0,10],[6,10]]],
+  '0':[[[3,0],[1,.8],[.2,3],[.2,7],[1,9.2],[3,10],[5,9.2],[5.8,7],[5.8,3],[5,.8],[3,0]]], '1':[[[1.5,2],[3.5,0],[3.5,10]]],
+  '2':[[[.5,2],[1.5,.5],[3.2,0],[5,.8],[5.5,2.8],[4.5,4.5],[.5,10],[5.8,10]]], '3':[[[.5,1],[2,.2],[4,.2],[5.3,1.5],[4.8,3.5],[2.5,4.8],[4.8,6],[5.6,8],[4.5,9.6],[2.5,10],[.5,9]]],
+  '4':[[[4.5,10],[4.5,0],[0,7],[6,7]]], '5':[[[5.5,0],[1,0],[.5,4.5],[2.5,4],[4.5,4.6],[5.6,6.5],[5,9],[3,10],[1,9.4],[.3,8.4]]],
+  '6':[[[5,1],[3.5,0],[1.8,1],[.5,3.5],[.3,7],[1,9.2],[3,10],[5,9],[5.6,7],[4.8,5.2],[3,4.8],[1.2,5.4],[.4,7]]], '7':[[[0,0],[6,0],[2.5,10]]],
+  '8':[[[3,0],[1,.8],[.8,3],[3,4.8],[5.2,6.4],[5.2,8.8],[3,10],[.8,8.8],[.8,6.4],[3,4.8],[5.2,3],[5,.8],[3,0]]],
+  '.':[[[3,9.6],[3.1,9.6]]], '-':[[[1,5],[5,5]]], '!':[[[3,0],[3,6.5]],[[3,9.6],[3.1,9.6]]]
+};
+SNOW_LATIN['9'] = SNOW_LATIN['6'].map(s => s.map(([x, y]) => [6 - x, 10 - y]));
+let HW = null, hwP = null;
+function hwLoad(){ return hwP || (hwP = fetch('assets/hw.json').then(r => r.ok ? r.json() : {}).then(j => { HW = j; }).catch(() => { HW = {}; })); }
+function snowSmooth(p){                                          // Chaikin 切角两次：折线变成柔和的曲线（只有两个点的直线不用处理）
+  for (let k = 0; k < 2 && p.length > 2; k++){
+    const q = [p[0]];
+    for (let i = 0; i < p.length - 1; i++){ const a = p[i], b = p[i+1]; q.push([a[0]*.75 + b[0]*.25, a[1]*.75 + b[1]*.25], [a[0]*.25 + b[0]*.75, a[1]*.25 + b[1]*.75]); }
+    q.push(p[p.length-1]); p = q;
+  }
+  return p;
+}
+function playSnowWrite(st, line1, line2){
+  const cv = document.createElement('canvas'); cv.className = 'snowc'; st.appendChild(cv);
+  const ctx = cv.getContext('2d'), groove = document.createElement('canvas'), gx = groove.getContext('2d'), bg = document.createElement('canvas');
+  const mobile = innerWidth < 700, FONT = '"Microsoft YaHei","PingFang SC","Noto Sans SC","Hiragino Sans GB",sans-serif';
+  let W = 0, H = 0, dpr = 1, items = [], fw = 10, total = 0, started = 0, flakes = [], puffs = [], last = 0, ready = false, tipX = 0, tipY = 0, rs = null;
+  const rnd = (a, b) => a + Math.random() * (b - a);
+
+  function layout(){
+    const rows = [line1, line2].map(s => {                       // 每行先排成“单位坐标”（汉字格 1024 宽）
+      const g = []; let x = 0;
+      for (const ch0 of Array.from(String(s || '').trim())){
+        const ch = ch0.toUpperCase();
+        if (ch === ' '){ x += 420; continue; }
+        if (HW && HW[ch0]){ for (const m of HW[ch0]){ const p = []; for (let i = 0; i < m.length; i += 2) p.push([x + m[i], 900 - m[i+1]]); g.push({ p }); } x += 1060; continue; }
+        const Lg = SNOW_LATIN[ch];
+        if (Lg){ let mx = 0; for (const s2 of Lg) for (const q of s2) mx = Math.max(mx, q[0]); for (const s2 of Lg) g.push({ raw: 1, p: s2.map(([a, b]) => [x + a*64, 192 + b*64]) }); x += mx*64 + 170; continue; }
+        g.push({ fb: ch0, x }); x += 1060;                       // 没有笔顺的字：刷过的效果
+      }
+      return { g, w: Math.max(1, x - 130) };
+    });
+    const has1 = rows[0].g.length > 0, has2 = rows[1].g.length > 0;
+    const sc2 = Math.min(.84*W / Math.max(rows[1].w, 1), .2*H / 1024, .84*W / 1060 / 2);
+    const sc1 = Math.min(.84*W / Math.max(rows[0].w, 1), (has2 ? sc2 : .2*H/1024) * .8);
+    const sc = [has1 ? sc1 : 0, has2 ? sc2 : 0], hs = sc.map(s => 1024*s);
+    const totalH = (has1 ? hs[0] : 0) + (has2 ? hs[1] : 0) + (has1 && has2 ? .22*hs[1] : 0);
+    let top = H*.47 - totalH/2; items = []; fw = Math.max(6, Math.min(22, (has2 ? sc2 : sc1) * 92));
+    const speed = 1024 * (has2 ? sc2 : sc1) * 2.1; let t = .5;
+    rows.forEach((r, ri) => {
+      if (!sc[ri]) return;
+      const ox = (W - r.w*sc[ri]) / 2;
+      for (const it of r.g){
+        if (it.p){
+          const base = it.p.length < 2 ? [it.p[0], [it.p[0][0] + .1, it.p[0][1]]] : it.p;
+          let pts = (it.raw ? base : snowSmooth(base)).map(([x, y]) => [ox + x*sc[ri], top + y*sc[ri]]);
+          const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i-1] + Math.hypot(pts[i][0] - pts[i-1][0], pts[i][1] - pts[i-1][1]));
+          const dur = Math.max(.12, cum[cum.length-1] / speed); items.push({ pts, cum, len: cum[cum.length-1], t0: t, t1: t + dur }); t += dur + .14;
+        } else { const size = hs[ri]*.9; items.push({ fb: it.fb, x: ox + it.x*sc[ri], y: top + hs[ri]*.05, size, t0: t, t1: t + .9 }); t += 1.05; }
+      }
+      top += hs[ri] + .22*hs[1];
+    });
+    total = t;
+  }
+  function mkBg(){
+    bg.width = cv.width; bg.height = cv.height; const b = bg.getContext('2d'); b.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const g = b.createRadialGradient(W*.5, H*.45, 0, W*.5, H*.45, Math.max(W, H)*.78);
+    g.addColorStop(0, '#eaf0f8'); g.addColorStop(.55, '#c5d0e2'); g.addColorStop(1, '#68769a'); b.fillStyle = g; b.fillRect(0, 0, W, H);
+    for (let i = 0; i < 46; i++){ const x = rnd(0, W), y = rnd(0, H), r = rnd(30, 120), q = b.createRadialGradient(x, y, 0, x, y, r); const lite = Math.random() < .5;
+      q.addColorStop(0, lite ? 'rgba(255,255,255,.22)' : 'rgba(90,105,140,.10)'); q.addColorStop(1, 'rgba(255,255,255,0)'); b.fillStyle = q; b.fillRect(x - r, y - r, r*2, r*2); }
+    for (let i = 0; i < (mobile ? 1400 : 2600); i++){ b.fillStyle = Math.random() < .55 ? 'rgba(255,255,255,.5)' : 'rgba(80,95,130,.14)'; const r = rnd(.5, 1.7); b.beginPath(); b.arc(rnd(0, W), rnd(0, H), r, 0, 6.3); b.fill(); }
+  }
+  function path(c, it, d){
+    c.beginPath(); c.moveTo(it.pts[0][0], it.pts[0][1]);
+    for (let i = 1; i < it.pts.length; i++){
+      if (it.cum[i] <= d) c.lineTo(it.pts[i][0], it.pts[i][1]);
+      else { const f = (d - it.cum[i-1]) / (it.cum[i] - it.cum[i-1] || 1); c.lineTo(it.pts[i-1][0] + (it.pts[i][0] - it.pts[i-1][0])*f, it.pts[i-1][1] + (it.pts[i][1] - it.pts[i-1][1])*f); break; }
+    }
+  }
+  function cut(c, it, k){                                        // 画一笔的刻痕：高光（右下偏移）+ 灰蓝凹槽 + 深色中心线。k：0~1 写了多少
+    c.lineCap = c.lineJoin = 'round';
+    if (it.fb){                                                  // 没有笔顺的字：从左到右“刷”出来
+      c.save(); c.beginPath(); c.rect(it.x - 4, it.y - 4, it.size*k + 8, it.size*1.3); c.clip(); c.font = `700 ${it.size}px ${FONT}`; c.textBaseline = 'top';
+      c.fillStyle = 'rgba(255,255,255,.9)'; c.fillText(it.fb, it.x + fw*.15, it.y + fw*.25); c.fillStyle = 'rgba(100,112,138,.92)'; c.fillText(it.fb, it.x, it.y); c.restore(); return;
+    }
+    const d = it.len * k;
+    c.save(); c.translate(fw*.14, fw*.24); c.strokeStyle = 'rgba(255,255,255,.92)'; c.lineWidth = fw*1.05; path(c, it, d); c.stroke(); c.restore();
+    c.strokeStyle = 'rgba(112,125,150,.93)'; c.lineWidth = fw; path(c, it, d); c.stroke();
+    c.strokeStyle = 'rgba(62,72,96,.72)'; c.lineWidth = fw*.5; path(c, it, d); c.stroke();
+  }
+  function tipAt(it, k){ if (it.fb) return [it.x + it.size*k, it.y + it.size*.55]; const d = it.len*k; for (let i = 1; i < it.pts.length; i++) if (it.cum[i] >= d){ const f = (d - it.cum[i-1]) / (it.cum[i] - it.cum[i-1] || 1); return [it.pts[i-1][0] + (it.pts[i][0] - it.pts[i-1][0])*f, it.pts[i-1][1] + (it.pts[i][1] - it.pts[i-1][1])*f]; } return it.pts[it.pts.length-1]; }
+  function finger(c, x, y, a){
+    if (a <= .01) return;                                        // 手指：从右下伸来，指尖点在雪上；稍微变粗 + 指甲
+    const w0 = fw*1.15, w1 = fw*1.9, L = fw*38, shape = () => { c.beginPath(); c.arc(0, 0, w0, Math.PI/2, Math.PI*1.5); c.lineTo(L, -w1); c.lineTo(L, w1); c.closePath(); };
+    c.save(); c.globalAlpha = a; c.translate(x, y); c.rotate(Math.atan2(.87, .5));
+    c.save(); c.translate(fw*.2, fw*.9); shape(); c.fillStyle = 'rgba(40,48,70,.28)'; c.fill(); c.restore();
+    const g = c.createLinearGradient(0, -w1, 0, w1); g.addColorStop(0, '#f6dac7'); g.addColorStop(.55, '#e9bfa3'); g.addColorStop(1, '#cf9a80');
+    shape(); c.fillStyle = g; c.fill(); c.strokeStyle = 'rgba(150,100,80,.45)'; c.lineWidth = 1; c.stroke();
+    c.beginPath(); c.ellipse(w0*1.5, 0, w0*1.15, w0*.72, 0, 0, 6.3); c.fillStyle = 'rgba(255,238,230,.6)'; c.fill(); c.restore();
+  }
+  function init(){
+    W = Math.max(200, cv.offsetWidth); H = Math.max(300, cv.offsetHeight); dpr = Math.min(devicePixelRatio || 1, 2);
+    cv.width = Math.round(W*dpr); cv.height = Math.round(H*dpr); groove.width = cv.width; groove.height = cv.height;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); gx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    mkBg(); layout();
+    flakes = Array.from({ length: mobile ? 60 : 110 }, () => ({ x: rnd(0, W), y: rnd(0, H), r: rnd(1.2, 3.4), vy: rnd(14, 38), ph: rnd(0, 6.3), a: rnd(.5, .95) }));
+    restart();
+  }
+  function restart(){ started = performance.now(); gx.clearRect(0, 0, W, H); items.forEach(it => { it.baked = false; }); puffs = []; }
+  function frame(now){
+    if (!cv.isConnected) return; requestAnimationFrame(frame);
+    const dt = Math.min(.05, (now - (last || now)) / 1000); last = now;
+    const hold = 4.5, cover = 3.5, cycle = total + hold + cover; let t = (now - started) / 1000;
+    if (t > cycle){ restart(); t = 0; }
+    ctx.clearRect(0, 0, W, H); ctx.drawImage(bg, 0, 0, W, H);
+    const cvr = t > total + hold ? Math.min(1, (t - total - hold) / cover) : 0;     // 末尾：新雪慢慢盖住字迹
+    let cur = null, ck = 0;
+    for (const it of items){
+      if (t >= it.t1){ if (!it.baked){ cut(gx, it, 1); it.baked = true; } }
+      else if (t >= it.t0){ cur = it; ck = (t - it.t0) / (it.t1 - it.t0); ck = ck*ck*(3 - 2*ck)*.35 + ck*.65; }
+    }
+    ctx.globalAlpha = 1 - cvr; ctx.drawImage(groove, 0, 0, W, H); ctx.globalAlpha = 1;
+    if (cur){ cut(ctx, cur, ck); [tipX, tipY] = tipAt(cur, ck); if (Math.random() < .8) puffs.push({ x: tipX + rnd(-fw, fw), y: tipY + rnd(-fw*.3, fw*.6), vx: rnd(-26, 26), vy: rnd(-46, -8), life: rnd(.5, .9), age: 0, r: rnd(1, 2.6) }); }
+    else if (!tipX && items.length){ const f = items[0].pts ? items[0].pts[0] : [items[0].x, items[0].y]; tipX = f[0]; tipY = f[1]; }
+    for (let i = puffs.length - 1; i >= 0; i--){                 // 指尖扬起的雪粉
+      const p = puffs[i]; p.age += dt; if (p.age > p.life){ puffs.splice(i, 1); continue; }
+      p.x += p.vx*dt; p.y += p.vy*dt; p.vy += 60*dt; ctx.fillStyle = `rgba(255,255,255,${.85*(1 - p.age/p.life)})`; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.3); ctx.fill();
+    }
+    const fa = t < .3 ? t/.3 : t > total ? Math.max(0, 1 - (t - total)/.7) : 1; finger(ctx, tipX, tipY, fa);
+    const sp = 1 + cvr*1.6;                                      // 飘雪（盖雪阶段更密更快）
+    for (const f of flakes){
+      f.y += f.vy*sp*dt; f.x += Math.sin(now/900 + f.ph)*14*dt; if (f.y > H + 6){ f.y = -6; f.x = rnd(0, W); }
+      ctx.fillStyle = `rgba(255,255,255,${f.a})`; ctx.shadowColor = 'rgba(120,140,190,.55)'; ctx.shadowBlur = 3; ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 6.3); ctx.fill();
+    }
+    ctx.shadowBlur = 0;
+    if (cvr > 0){ ctx.fillStyle = `rgba(232,238,247,${cvr*.55})`; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }   // 盖一层薄雪
+  }
+  cv.onclick = () => { if (ready) restart(); };                  // 点一下重新写
+  hwLoad().then(() => { if (!cv.isConnected) return; ready = true; init(); requestAnimationFrame(frame);
+    clearTimeout(rs); addEventListener('resize', function onR(){ if (!cv.isConnected) return removeEventListener('resize', onR); clearTimeout(rs); rs = setTimeout(init, 250); }); });
+}
 
 /* ---- 拆礼物播放器 ---- */
 const BXP = { box:-1, idx:0, resumeMusic:false };
@@ -2816,6 +2977,7 @@ function bxShow(){
     c.onclick = () => c.classList.toggle('used'); st.appendChild(c);
     const h = document.createElement('div'); h.className = 'cphint'; h.textContent = '点一下券，盖章兑换'; st.appendChild(h);
   }
+  else if (L.t === 'snow'){ const [a, b] = String(L.text || '').split('\n'); playSnowWrite(st, a || '', b || ''); }   // 【新增】雪地写字
   else if (L.t === 'image' || L.t === 'gif'){ const im = document.createElement('img'); im.src = L.url; im.alt = ''; st.appendChild(im); }
   else if (L.t === 'video'){
     const v = document.createElement('video'); v.src = L.url; v.autoplay = true; v.playsInline = true; v.controls = true; if (!last) v.classList.add('full');
@@ -2899,6 +3061,7 @@ async function createGift(){
       for (let j = 0; j < boxGifts[i].length; j++){
         const L = boxGifts[i][j];
         if (L.t === 'text'){ const c = (L.text || '').trim().slice(0, BX_TEXT_MAX); if (c) out.push({ t:'text', c }); continue; }
+        if (L.t === 'snow'){ const f = L.f.map(x => String(x || '').replace(/[\r\n]+/g, ' ').trim()); if (f[0] || f[1]) out.push({ t:'snow', c: f[0].slice(0, 10) + '\n' + f[1].slice(0, 8) }); continue; }   // 【新增】雪地写字：两行都空就不放
         if (L.t === 'coupon'){ const f = L.f.map(x => String(x || '').replace(/[\r\n]+/g, ' ').trim()); if (f[1]) out.push({ t:'coupon', c:[f[0].slice(0, 12) || '草莓券', f[1].slice(0, 60), f[2].slice(0, 20)].join('\n') }); continue; }   // 【新增】草莓券：没写兑换内容就不放
         toast(`正在上传礼物盒 ${i+1} 的第 ${j+1} 层…`, 120000);
         const ct = L.t === 'image' ? 'image/jpeg' : L.t === 'gif' ? 'image/gif' : (L.blob.type || (L.t === 'video' ? 'video/mp4' : 'application/octet-stream'));
