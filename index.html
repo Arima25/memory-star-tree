@@ -3331,8 +3331,8 @@ function fillEnding(){
   $('rpHint').textContent = d.from ? `${d.from} 在等你的回信 ✉` : '写几句话，回给 TA 吧 ✉';
   $('rpText').placeholder = d.from ? `给 ${d.from} 回一封信…（最多 ${REPLY_MAX} 字）` : '写几句话回给 TA…';
 }
-$('endClose').onclick = () => { $('ending').classList.add('hide'); wishPrompt(); };
-$('endAgain').onclick = () => { $('ending').classList.add('hide'); wishPrompt(); };
+$('endClose').onclick = () => $('ending').classList.add('hide');
+$('endAgain').onclick = () => $('ending').classList.add('hide');
 $('endReply').onclick = () => { $('replyBox').hidden = false; $('endReply').style.display = 'none'; $('rpText').focus(); };
 $('rpText').addEventListener('keydown', e => e.stopPropagation());
 /* 【新增】回信里的表情 / 照片：表情就是文字；照片先传到 gifts/<礼物编号>/rp<10位随机>.jpg，再把 [[p:rp…]] 标记接在正文后面一起寄出（数据库不用改） */
@@ -3392,8 +3392,7 @@ function wishOpen(){                                             // 每份礼物
   wishRender(); $('wishPanel').classList.remove('hide'); if (!done) $('wishText').focus();
 }
 $('wishNow').onclick = wishOpen;
-let wishPrompted = false;
-function wishPrompt(){ if (R.on && R.done && !wishPrompted && !wishLoadList().length){ wishPrompted = true; setTimeout(wishOpen, 500); } }   // 看完所有照片、读完信、关掉信之后，自动邀请许一个愿（只提醒一次）
+/* 不会自动弹出：收礼人看完所有照片后，工具栏出现“许愿星”按钮，想许愿时自己点 */
 $('wishClose').onclick = () => $('wishPanel').classList.add('hide');
 $('wishText').addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') $('wishGo').click(); });
 $('wishGo').onclick = async () => {
