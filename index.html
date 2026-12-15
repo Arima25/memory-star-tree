@@ -26,6 +26,8 @@
 
   /* 【新增】礼物盒：作者编辑器 + 拆礼物播放器 */
   body.recipient #boxBtn{display:none}
+  .sflash{position:fixed;inset:0;pointer-events:none;z-index:9;background:radial-gradient(circle at 50% 45%,rgba(255,246,205,.95),rgba(255,230,150,.4) 40%,transparent 72%);opacity:0;animation:sfl 1.2s ease-out forwards}
+  @keyframes sfl{0%{opacity:0}22%{opacity:1}100%{opacity:0}}   /* 【新增】摘星星时的白金色闪光 */
   #wishNow{display:none} body.recipient.wishok #wishNow{display:inline-block}   /* 【新增】许愿星：只有收礼人有，而且要看完所有照片之后（body.wishok）才出现 */
   #wishPanel .panel{max-width:420px} #wishText{width:100%;box-sizing:border-box;background:#0a0a0a;color:var(--gold);border:1px solid var(--gold-dim);padding:10px;font:inherit;margin:10px 0}
   #wishList{font-size:12px;opacity:.8;line-height:1.9;margin-bottom:8px;text-align:left}
@@ -351,7 +353,7 @@
 <div id="boxEditor" class="overlay hide">
   <div class="panel">
     <h2>礼物盒</h2>
-    <p class="mgrhint">树下有 6 个礼物盒。给盒子放礼物：可以是一张写好的卡片，也可以是图片 / GIF / 视频 / 音乐。一个盒子可以放多层——收礼人点开盒子后按顺序一层层拆：视频和音乐播完（或点“继续”）才进入下一层，最后一层就是真正的礼物。点盒子可以预览。</p>
+    <p class="mgrhint">树下有 6 个礼物盒。给盒子放礼物：可以是一张写好的卡片，也可以是图片 / GIF / 视频 / 音乐。一个盒子可以放多层——收礼人点开盒子后按顺序一层层拆：视频和音乐播完（或点“继续”）才进入下一层，最后一层就是真正的礼物。点盒子可以预览。<br>最后一个“⭐ 星星礼物”不在树下：收礼人看完照片、许了愿之后，把树顶的星星摘下来，才会得到它（没放东西就会看到那封信）。</p>
     <div class="bxtabs" id="bxTabs"></div>
     <div id="bxLayers"></div>
     <div class="bxadd"><span>添加一层：</span>
@@ -1004,7 +1006,8 @@ treeGroup.add(treePoints);
 /* ============ 【新增】礼物盒：可点击的“隐形碰撞盒” + 有礼物的盒子上方的小光点 ============
  * 树下的 6 个礼物盒本来只是粒子。这里给每个盒子放一个看不见的碰撞盒（挂在 treeGroup 下，跟着树转 / 缩放），
  * 点击时用射线检测；盒子里放了礼物，就会在盒子上方亮一颗会呼吸的金色光点。只在“星光树 + 圣诞树形态 + 已聚拢”时可点。 */
-const boxGifts = Array.from({length:BOXES.length}, () => []);   // 作者：每个盒子的礼物层 [{t,text,file,url,name}]
+const STAR_BOX = BOXES.length;                                   // 【新增】第 7 个“盒子”不在树下：它是树顶星星里的礼物（收礼人许愿后摘下星星才会得到）
+const boxGifts = Array.from({length:BOXES.length + 1}, () => []);   // 作者：每个盒子的礼物层 [{t,text,file,url,name}]
 const boxHits = [], boxMarks = [];
 { BOXES.forEach((b, i) => {
     const [ang, rad, [w,h,d], kind, yaw] = b, cx = Math.cos(ang)*rad, cz = Math.sin(ang)*rad;
@@ -2329,6 +2332,103 @@ function updateWishes(dt, t){
   const fade = (style === 'F' || Intro.active) ? 0 : 1 - Math.max(S.shapeE, S.roseE, S.pinkE, S.berryE, S.textE);   // 只在圣诞树形态里出现
   wishU.uK.value += (fade - wishU.uK.value)*(1 - Math.exp(-dt*4)); wishPts.visible = wishCount > 0 && wishU.uK.value > 0.01;
 }
+
+/* ============ 【新增】树顶星星的三个机能（只有收礼人）============
+ * ① 星光指路：照片还没看完时点星星 → 一团光从星星飞向最近的一张没看过的照片，照片上亮起一个闪动的光点
+ * ② 回应愿望：许愿的星飞上树之后，星星闪亮、划过流星，之后星星外圈一直有一圈呼吸的光（提示“可以点我”）
+ * ③ 摘星星：许过愿后点星星 → 星星飞到眼前，闪光，打开“星星礼物”（第 7 个礼物盒；没放东西就是那封信）；关掉后星星飞回树顶
+ * 状态存在 starFx：wished 许过愿 / picked 摘过星星（localStorage star_<礼物编号>）。 */
+const starFx = { wished:false, picked:false, flash:0, pick:null, guide:null, cueK:0 };
+const mkFxSprite = (col, sc) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map:glowTex, color:col, transparent:true, opacity:0, blending:THREE.AdditiveBlending, depthWrite:false, depthTest:false })); s.scale.set(sc, sc, 1); s.renderOrder = 8; s.visible = false; scene.add(s); return s; };
+const gOrb = mkFxSprite(0xfff0b0, 1.5), gMark = mkFxSprite(0xfff6d0, 2.4), gTrail = Array.from({ length:10 }, (_, i) => mkFxSprite(0xffd870, 1.0 - i*0.07));
+const cueSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map:glowTex, color:0xfff2b0, transparent:true, opacity:0, blending:THREE.AdditiveBlending, depthWrite:false })); cueSprite.scale.set(5.5, 5.5, 1); star.add(cueSprite);
+const _sw = new THREE.Vector3(), _pw = new THREE.Vector3(), _tw = new THREE.Vector3(), _fw = new THREE.Vector3();
+function starStateRefresh(){ starFx.wished = R.on && wishLoadList().length >= 1; try { starFx.picked = R.on && localStorage.getItem('star_' + R.id) === '1'; } catch(e){ starFx.picked = false; } }
+function pickStar(cx, cy){                                       // 屏幕上的点击点离星星够近吗（星星很小，判定圈放宽）
+  if (!R.on || !star.visible || star.scale.x < 0.3 || Intro.active || starFx.pick) return false;
+  star.getWorldPosition(_sw); _pw.copy(_sw).project(camera); if (_pw.z > 1) return false;
+  const sx = (_pw.x + 1)/2*innerWidth, sy = (1 - _pw.y)/2*innerHeight;
+  _tw.copy(_sw).addScaledVector(_fw.setFromMatrixColumn(camera.matrixWorld, 0), 1.4*star.scale.x*treeGroup.scale.x).project(camera);
+  return Math.hypot(cx - sx, cy - sy) < Math.max(38, Math.abs((_tw.x + 1)/2*innerWidth - sx));
+}
+function starGuide(){                                            // ① 星光指路
+  const left = photos.filter(p => !R.seen.has(p.id)); if (!left.length) return false;
+  star.getWorldPosition(_sw); let best = left[0], bd = 1e9;
+  for (const p of left){ p.mesh.getWorldPosition(_pw); const d = _pw.distanceTo(_sw); if (d < bd){ bd = d; best = p; } }
+  starFx.guide = { photo: best, t0: -1 }; starFx.flash = Math.max(starFx.flash, 0.6);
+  toast(`还有 ${left.length} 张回忆没看，星光带你去看 ✦`, 3500); return true;
+}
+function starRespond(){                                          // ② 星星回应愿望
+  starFx.wished = true; starFx.flash = 1.4; addShake(0.25); navigator.vibrate?.([20, 40, 20]);
+  space.shower = 4.5; space.meteors.forEach((m, i) => { if (m.life <= 0) m.wait = i*0.25; });   // 流星
+  toast('星星听到了你的愿望 ✦ 轻点星星，把它摘下来', 5000);
+}
+function starPick(){                                             // ③ 摘星星
+  if (starFx.pick) return;
+  if (curFormKey() !== 'tree'){ toForm('tree'); setTimeout(starPick, 1800); return; }
+  starFx.guide = null; starFx.pick = { mode:'fly', t:0, base: star.position.clone(), hold: new THREE.Vector3(), holdT: 0 };
+  toast('把星星摘下来了 ✦', 3000);
+}
+function openStarGift(){
+  const f = document.createElement('div'); f.className = 'sflash'; document.body.appendChild(f); setTimeout(() => f.remove(), 1300);
+  if (bxLayersOf(STAR_BOX).length) playBox(STAR_BOX); else { fillEnding(); $('ending').classList.remove('hide'); }   // 没放星星礼物：显示那封信
+}
+function starClick(){
+  if (!R.done){ if (!starGuide()) toast('星星在看着你呢 ✦'); return; }
+  if (!starFx.wished){ toast('许一个愿吧，星星会听到的 ✦'); wishOpen(); return; }
+  starPick();
+}
+let lastWishG = 0;
+function starWishGesture(){                                      // 双手合十：像在许愿
+  const now = performance.now(); if (!R.on || now - lastWishG < 5000) return; lastWishG = now;
+  if (!R.done){ starGuide(); return; }
+  if (!starFx.wished){ wishOpen(); return; }
+  toast('愿望已经交给星星了，轻点星星把它摘下来 ✦', 3500);
+}
+function updateStarFx(dt, t){
+  if (!R.on) return;
+  // 提示光晕：看完照片还没许愿 / 许了愿还没摘星星 —— 星星外圈一圈呼吸的光
+  const want = (!starFx.pick && ((R.done && !starFx.wished) || (starFx.wished && !starFx.picked))) ? 1 : 0;
+  starFx.cueK += (want - starFx.cueK)*(1 - Math.exp(-dt*3));
+  cueSprite.material.opacity = starFx.cueK*(0.28 + 0.22*Math.sin(t*3)) + starFx.flash*0.5;
+  if (starFx.flash > 0.01){                                      // 闪亮：星面和光晕临时变亮，然后慢慢恢复
+    applyStarTint(); starMat.color.multiplyScalar(1 + starFx.flash*2.2); starHalo.material.opacity = Math.min(1, starHalo.material.opacity + starFx.flash*0.4);
+    starFx.flash = Math.max(0, starFx.flash - dt*0.55); if (starFx.flash <= 0.01) applyStarTint();
+  }
+  // 星光指路
+  const g = starFx.guide;
+  if (g){
+    if (g.t0 < 0) g.t0 = t; const age = t - g.t0, FLY = 1.8;
+    star.getWorldPosition(_sw); g.photo.mesh.getWorldPosition(_pw);
+    const posAt = (a, out) => { const k = Math.min(1, Math.max(0, a/FLY)), e = 1 - Math.pow(1 - k, 3); out.lerpVectors(_sw, _pw, e); out.y += Math.sin(k*Math.PI)*1.4; return out; };
+    if (age < FLY){
+      gOrb.visible = true; gOrb.material.opacity = 1; gOrb.position.copy(posAt(age, _tw));
+      gTrail.forEach((s, i) => { s.visible = age - i*0.05 > 0; s.material.opacity = 0.8*(1 - i/10); s.position.copy(posAt(age - i*0.05, _tw)); });
+    } else {
+      gOrb.visible = false; gTrail.forEach(s => { s.visible = false; });
+      const life = age - FLY; gMark.visible = true; gMark.position.copy(_pw); gMark.material.opacity = (0.55 + 0.45*Math.sin(life*5))*Math.max(0, 1 - life/7);
+      if (R.seen.has(g.photo.id) || life > 7){ gMark.visible = false; starFx.guide = null; }
+    }
+  }
+  // 摘星星
+  const pk = starFx.pick;
+  if (pk){
+    pk.t += dt;
+    if (pk.mode === 'fly'){
+      const k = Math.min(1, pk.t/2.4), e = k*k*(3 - 2*k);
+      camera.getWorldDirection(_fw); _tw.copy(camera.position).addScaledVector(_fw, 7); treeGroup.worldToLocal(_tw);
+      star.position.lerpVectors(pk.base, _tw, e); star.position.y += Math.sin(k*Math.PI)*1.0; star.scale.multiplyScalar(1 + e*2.4); starFx.flash = Math.max(starFx.flash, e*1.1);
+      if (k >= 1){ pk.mode = 'hold'; pk.hold.copy(star.position); pk.holdT = pk.t; starFx.picked = true; try { localStorage.setItem('star_' + R.id, '1'); } catch(e){} openStarGift(); }
+    } else if (pk.mode === 'hold'){
+      star.position.copy(pk.hold); star.scale.multiplyScalar(3.4);
+      if (pk.t - pk.holdT > 2 && $('boxPlayer').classList.contains('hide') && $('ending').classList.contains('hide')){ pk.mode = 'back'; pk.backT = pk.t; }   // 礼物 / 信关掉了：星星飞回树顶
+    } else {
+      const k = Math.min(1, (pk.t - pk.backT)/1.4), e = k*k*(3 - 2*k);
+      star.position.lerpVectors(pk.hold, pk.base, e); star.scale.multiplyScalar(3.4 - 2.4*e);
+      if (k >= 1){ star.position.copy(pk.base); starFx.pick = null; starFx.flash = 0.8; }
+    }
+  }
+}
 function initPermaSnow(){                                    // 雪夜：常驻的轻柔飘雪（每片雪花循环下落）
   for (let i = 0; i < SHOWER_N; i++){ shower.dl[i] = rnd(0, 30); shower.spd[i] = rnd(1.6, 3.6); shower.x0[i] = rnd(-18, 18); shower.z0[i] = rnd(-10, 6); shower.ph[i] = rnd(0, 6.28); }
   shower.t = 100; shower.on = false; shower.pts.visible = true;
@@ -2516,6 +2616,7 @@ function frame(){
   // 有名字时：抵消树的自转（星星是树的子节点），只在正面左右小幅摆动，保证名字始终朝向观众
   star.rotation.y = starName ? Math.sin(t*0.7)*0.4 - treeGroup.rotation.y : star.rotation.y + dt*1.3;
   star.scale.setScalar(Math.max(0.001, (0.55 + 0.45*e) * (style === 'X' ? 1.0*(1 + Math.sin(t*1.4)*0.09) : (1 + Math.sin(t*3)*0.06)) * (1 - Math.max(S.shapeE, rp)) * (Intro.active ? Intro.starK : 1)));   // 变成爱心 / 玫瑰 / 粉色树后树顶星星淡出
+  updateStarFx(dt, t);                                        // 【新增】星光指路 / 回应愿望 / 摘星星（必须在上面设完星星缩放之后）
 
   updatePhotos(t, dt, e);
   // 自适应分辨率：帧率不足时降低渲染分辨率。必须在 render 之前改尺寸——改尺寸会清空画布，
@@ -2540,6 +2641,7 @@ canvas.addEventListener('webglcontextrestored', () => { applySize(); });
 if (urlParams.get('debug') === '1'){
   window.__onResults = r => onResults(r);                    // 调试：喂入手部关键点（自动化测试手势识别用）
   window.__wishAdd = (h, a, fly) => wishAdd(h, a, fly);       // 调试：直接在树上放一颗许愿星
+  window.__star = { R, starFx, starClick, starGuide, starRespond, starPick, pickStar, get photos(){ return photos; }, star };   // 调试：星星机能
   window.__boxPos = () => boxHits.map(m => { const v = m.getWorldPosition(new THREE.Vector3()).project(camera); return [Math.round((v.x+1)/2*innerWidth), Math.round((1-v.y)/2*innerHeight)]; });   // 调试：各礼物盒的屏幕坐标（自动化测试用）
   dbgEl = document.createElement('div');
   dbgEl.style.cssText = 'position:fixed;left:8px;top:50%;z-index:99;font:11px/1.4 monospace;color:#0f0;background:rgba(0,0,0,.6);padding:4px 6px;pointer-events:none;white-space:pre';
@@ -2829,7 +2931,7 @@ function bxLayersOf(i){                                           // 统一成 {
 /* ---- 编辑器 ---- */
 function bxRender(){
   const tabs = $('bxTabs'); tabs.textContent = '';
-  boxGifts.forEach((g, i) => { const b = document.createElement('button'); b.className = 'btn' + (i === bxCur ? ' on' : '') + (g.length ? ' filled' : ''); b.textContent = '盒子 ' + (i+1); b.onclick = () => { bxCur = i; bxRender(); }; tabs.appendChild(b); });
+  boxGifts.forEach((g, i) => { const b = document.createElement('button'); b.className = 'btn' + (i === bxCur ? ' on' : '') + (g.length ? ' filled' : ''); b.textContent = i === STAR_BOX ? '⭐ 星星礼物' : '盒子 ' + (i+1); b.onclick = () => { bxCur = i; bxRender(); }; tabs.appendChild(b); });
   const box = $('bxLayers'); box.textContent = '';
   const layers = boxGifts[bxCur];
   if (!layers.length){ const p = document.createElement('p'); p.className = 'mgrhint'; p.textContent = '这个盒子还是空的。下面选一种类型，点“添加”放第一层。'; box.appendChild(p); }
@@ -3187,7 +3289,7 @@ function openShare(){
   $('shFrom').value = $('shFrom').value || localStorage.getItem('lastFrom') || '';
   setStarName($('shTo').value);
   $('shResult').hidden = true; renderStarters();
-  const bh = boxGifts.map((g, i) => g.length ? `盒子 ${i+1}：` + g.map(L => (L.t === 'snow' ? `❄ 雪地写字「${L.f.filter(Boolean).join(' ')}」` : BX_TYPE_NAME[L.t])).join(' → ') : '').filter(Boolean);   // 【新增】提示：哪些礼物盒里放了东西
+  const bh = boxGifts.map((g, i) => g.length ? (i === STAR_BOX ? '⭐ 星星礼物：' : `盒子 ${i+1}：`) + g.map(L => (L.t === 'snow' ? `❄ 雪地写字「${L.f.filter(Boolean).join(' ')}」` : BX_TYPE_NAME[L.t])).join(' → ') : '').filter(Boolean);   // 【新增】提示：哪些礼物盒里放了东西
   $('shBoxHint').textContent = bh.length ? '🎁 会随礼物一起送出：' + bh.join('；') + '。收礼人点树下发光的盒子就能拆。' : '🎁 树下 6 个礼物盒现在都是空的（想放惊喜，先点“礼物盒”）。';
   $('sharePanel').classList.remove('hide');
 }
@@ -3235,7 +3337,7 @@ async function createGift(){
       await sbUpload(`${gid}/intromusic`, IntroMusic.file, IntroMusic.file.type || 'application/octet-stream');
     }
     const cfOn = [...document.querySelectorAll('#shForms input:checked')].map(x => x.dataset.f), cfList = cfOn.length < FORM_KEYS.length ? cfOn : null, loveTxt = $('shLove').checked ? ($('shLoveText').value.trim() || '我喜欢你').slice(0, 12) : null;   // 【新增】全选 = 不限制
-    const gdata = []; let hasBox = false;
+    const gdata = []; let hasBox = false, hasStar = false;
     for (let i = 0; i < boxGifts.length; i++){
       const out = [];
       for (let j = 0; j < boxGifts[i].length; j++){
@@ -3249,9 +3351,9 @@ async function createGift(){
         const ct = L.t === 'image' ? 'image/jpeg' : L.t === 'gif' ? 'image/gif' : (L.blob.type || (L.t === 'video' ? 'video/mp4' : 'application/octet-stream'));
         await sbUpload(`${gid}/b${i}_${out.length}`, L.blob, ct); out.push(L.t === 'puzzle' ? { t:'puzzle', c:String(L.text || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 40) } : { t:L.t });
       }
-      if (out.length) hasBox = true; gdata.push(out);
+      if (out.length){ if (i === STAR_BOX) hasStar = true; else hasBox = true; } gdata.push(out);   // 星星礼物不影响“有礼物盒就用星光树”的规则
     }
-    const data = { v:2, s:hasBox ? 'A' : style, h: hasBox ? 0 : (style === 'A' ? (S.textTarget ? 5 : S.berryTarget ? 4 : S.pinkTarget ? 3 : S.roseTarget ? 2 : S.shapeTarget) : 0), to, from, letter, unlock, rs: roseStyle, p:items, ...(hasBox ? { g: gdata } : {}), music:!!Music.file, dm:!!DreamMusic.file, im:!!IntroMusic.file, tx: wantText(), ...(themeIdx > 0 ? { th: THEMES[themeIdx].k } : {}), ...(cfList ? { cf: cfList } : {}), ...(loveTxt ? { lv: loveTxt } : {}) };   // dm：有梦幻圣诞专属音乐（p[i].d：该照片是否出现在梦幻圣诞里）   // h：作者最后停在的形态（0 树 / 1 爱心 / 2 玫瑰 / 3 粉色爱心树）
+    const data = { v:2, s:hasBox ? 'A' : style, h: hasBox ? 0 : (style === 'A' ? (S.textTarget ? 5 : S.berryTarget ? 4 : S.pinkTarget ? 3 : S.roseTarget ? 2 : S.shapeTarget) : 0), to, from, letter, unlock, rs: roseStyle, p:items, ...((hasBox || hasStar) ? { g: gdata } : {}), music:!!Music.file, dm:!!DreamMusic.file, im:!!IntroMusic.file, tx: wantText(), ...(themeIdx > 0 ? { th: THEMES[themeIdx].k } : {}), ...(cfList ? { cf: cfList } : {}), ...(loveTxt ? { lv: loveTxt } : {}) };   // dm：有梦幻圣诞专属音乐（p[i].d：该照片是否出现在梦幻圣诞里）   // h：作者最后停在的形态（0 树 / 1 爱心 / 2 玫瑰 / 3 粉色爱心树）
     const r = await fetch(`${SB_URL}/rest/v1/gifts`, { method:'POST', headers: sbHeaders({'Content-Type':'application/json', Prefer:'return=minimal'}),
       body: JSON.stringify({ id: gid, owner_hash: await sha256hex(okey), data }) });
     if (!r.ok) throw new Error('gift ' + r.status);
@@ -3383,7 +3485,7 @@ $('rpSend').onclick = async () => {
 /* ---- 【新增】许愿星：收礼人这一侧。愿望存数据库（送礼人在“回信”里看），树上的位置存在收礼人自己的浏览器里（localStorage: wish_<礼物编号> = [{m,h,a}]） ---- */
 const wishKey = () => 'wish_' + R.id;
 function wishLoadList(){ try { const a = JSON.parse(localStorage.getItem(wishKey()) || '[]'); return Array.isArray(a) ? a.filter(w => w && typeof w.m === 'string') : []; } catch(e){ return []; } }
-function wishRestore(){ const l = wishLoadList().slice(0, WISH_N); l.forEach(w => wishAdd(+w.h || .5, +w.a || 0, false)); if (l.length) document.body.classList.add('wishok'); }   // 重新打开礼物：以前许的愿还挂在树上（许过愿的人随时能看到按钮）
+function wishRestore(){ const l = wishLoadList().slice(0, WISH_N); l.forEach(w => wishAdd(+w.h || .5, +w.a || 0, false)); if (l.length) document.body.classList.add('wishok'); starStateRefresh(); }   // 重新打开礼物：以前许的愿还挂在树上（许过愿的人随时能看到按钮）
 function wishRender(){ const l = wishLoadList(); $('wishList').style.whiteSpace = 'pre-wrap'; $('wishList').textContent = l.length ? '你已经许过的愿：\n' + l.map(w => '⭐ ' + w.m).join('\n') : ''; }
 function wishOpen(){                                             // 每份礼物只能许 1 个愿：许过了就只看，不再给输入框
   if (!R.on) return; const done = wishLoadList().length >= 1;
@@ -3408,6 +3510,7 @@ $('wishGo').onclick = async () => {
     $('wishText').value = ''; $('wishPanel').classList.add('hide');
     if (curFormKey() !== 'tree') toForm('tree');                 // 星只落在圣诞树上，先变回树
     const w = l[l.length-1]; setTimeout(() => { wishAdd(w.h, w.a, true); toast('愿望寄出了，一颗星飞上了树 ✦', 4000); }, 600);
+    setTimeout(starRespond, 600 + WISH_FLY*1000 + 300);          // 许愿星落到树上之后，树顶的星星回应
   } catch(e){ console.warn(e); toast('许愿失败，请检查网络后重试', 4000); }
   finally { $('wishGo').disabled = false; }
 };
@@ -3417,7 +3520,7 @@ function setupRecipientIntro(){
   const d = R.data;
   $('introTitle').textContent = d.to ? `欢迎你，${d.to}` : '欢迎，你来了';                       // 欢迎语带上收礼人的名字
   $('introLine').textContent = (d.from ? `${d.from} 为你藏好了一份回忆` : '一份藏着回忆的礼物') + '\n轻点“打开礼物”开始';
-  $('introSub').textContent = '轻点照片，一张一张看；全部看完之后，还有一封信' + ((R.boxes || []).some(b => b.length) ? '\n树下发光的礼物盒，也可以点开' : '');
+  $('introSub').textContent = '轻点照片，一张一张看；全部看完之后，还有一封信\n树顶的星星，也可以轻点' + ((R.boxes || []).slice(0, BOXES.length).some(b => b.length) ? '\n树下发光的礼物盒，也可以点开' : '');
   $('startMouse').textContent = '打开礼物'; $('startMouse').style.opacity = 1;
   $('startCam').textContent = '用手势打开（需要摄像头）'; $('startCam').style.opacity = .7;
   if (isMobile) $('startCam').style.display = 'none';
@@ -3471,7 +3574,7 @@ async function loadShared(){
     else if (data.h === 4 && okF('berry')){ S.berryTarget = 1; S.berry = 1; S.berryE = 1; }       // 【新增】粒子草莓
     else if (data.h === 3 && okF('pink')){ S.pinkTarget = 1; S.pink = 1; S.pinkE = 1; }       // 【新增】粉色爱心树   // 送礼人把礼物停在爱心上：收礼人也看到爱心
     if (Array.isArray(data.g)){                              // 【新增】礼物盒里的礼物
-      R.boxes = data.g.slice(0, BOXES.length).map((layers, i) => !Array.isArray(layers) ? [] : layers.slice(0, BX_MAX_LAYERS).map((L, j) => ({
+      R.boxes = data.g.slice(0, BOXES.length + 1).map((layers, i) => !Array.isArray(layers) ? [] : layers.slice(0, BX_MAX_LAYERS).map((L, j) => ({
         t: BX_TYPE_NAME[L && L.t] ? L.t : 'text', text: String((L && L.c) || '').slice(0, BX_TEXT_MAX), url: `${SB_URL}/storage/v1/object/public/gifts/${R.id}/b${i}_${j}` })));
     }
     setStarName(String(data.to || ''));
@@ -3547,6 +3650,7 @@ addEventListener('pointerup', e => {
   const moved = drag.moved; drag = null;
   if (moved >= 5) return;                                   // 拖动不算点击
   const hit = pickPhoto(e.clientX, e.clientY);
+  if (!hit && pickStar(e.clientX, e.clientY)){ starClick(); return; }   // 【新增】点树顶星星（收礼人）
   if (!hit){ const bi = pickBox(e.clientX, e.clientY); if (bi >= 0){ openBox(bi); return; } }   // 【新增】点礼物盒
   if (R.on){ grabbed = (hit && hit !== grabbed) ? hit : null; return; }   // 收礼人：点照片看大图，再点放回；不能编辑
   if (hit) openEditor(hit);
@@ -3571,7 +3675,7 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => { if (e.key.toLowerCase() === 'g') grabbed = null; });
 
 /* ============ 8. 手势识别 ============ */
-const GNAME = { none:'未检测到手势', fist:'握拳 · 圣诞树', open:'张掌 · 绽放', pinch:'捏合 · 取图', heart:'比心 · 爱心', fheart:'指尖比心 · 爱心', wave:'挥手 · 飘雪流星' };
+const GNAME = { none:'未检测到手势', fist:'握拳 · 圣诞树', open:'张掌 · 绽放', pinch:'捏合 · 取图', heart:'比心 · 爱心', fheart:'指尖比心 · 爱心', wave:'挥手 · 飘雪流星', wish:'合十 · 许愿' };
 /* 【新增】挥手识别：张开的手左右来回摆动。记录最近 1.3 秒四根指尖的平均横向位置，数“折返”次数（每次反向移动超过画面宽度的 3.5%）；折返 ≥3 次 = 在挥手。
  * 张掌本来会让树炸开，而挥手一开始也是张掌：所以手在横向移动时先不炸开（等 0.7 秒再看），识别成挥手后 2.5 秒内张掌不再炸开。 */
 const waveHist = []; let lastWaveSeen = -1e9;
@@ -3643,6 +3747,7 @@ function applyGesture(g){
     else userScatter();
   }
   else if (g === 'pinch') grabNearestCenter();
+  else if (g === 'wish') starWishGesture();                  // 【新增】合十：看完照片前 = 星光指路；看完没许愿 = 打开许愿框
   showGesture(g);
 }
 
@@ -3675,8 +3780,14 @@ function onResults(res){
     const lim = S.gesture === 'heart' ? 0.9 : 0.6;
     heartPose = dT < lim && dI < lim && openA > 0.5 && openB > 0.5;
   }
+  // 【新增】双手合十 / 十指相扣（像在许愿）：两只手的掌心靠在一起、中指指尖也靠在一起，而且手指都朝上。只对收礼人生效；已经在合十时放宽阈值（迟滞）。
+  let wishPose = false;
+  if (left && R.on && !heartPose){
+    const A = left.lm, B = right.lm, ps = (d2(A[0],A[9]) + d2(B[0],B[9])) / 2 || 1e-4, k = S.gesture === 'wish' ? 1.3 : 1;
+    wishPose = d2(A[9], B[9])/ps < 0.9*k && d2(A[12], B[12])/ps < 0.7*k && (A[0].y - A[12].y)/ps > 0.8 && (B[0].y - B[12].y)/ps > 0.8;
+  }
 
-  if (left && !heartPose){                                  // 左手：高度 → 缩放（比心时两只手都在做手势，不改缩放）
+  if (left && !heartPose && !wishPose){                                  // 左手：高度 → 缩放（比心时两只手都在做手势，不改缩放）
     const t = clamp((0.85 - left.lm[9].y) / 0.7, 0, 1);
     S.scaleTarget = SCALE_MIN + t*(SCALE_MAX - SCALE_MIN);
   }
@@ -3697,6 +3808,7 @@ function onResults(res){
   const waveHold = nowT - lastWaveSeen < 700 && ext >= 3;
   let g;
   if (heartPose){ g = 'heart'; pinchOn = false; }           // 比心优先于其他手势
+  else if (wishPose){ g = 'wish'; pinchOn = false; }         // 【新增】合十许愿
   else if (fheart){ g = 'fheart'; pinchOn = false; }
   else if (waveHold){ g = 'wave'; pinchOn = false; }
   else if (pinchOn) g = 'pinch'; else if (ext >= 4) g = 'open'; else if (ext <= 1) g = 'fist'; else g = cand;
