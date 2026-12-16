@@ -371,7 +371,7 @@
     <p class="mgrhint" id="wishHint">写下一个小小的愿望，一颗星会飞上这棵树，一直亮着。送你这棵树的人，也会看到你的愿望。</p>
     <input id="wishText" maxlength="30" placeholder="我希望……（最多 30 个字）">
     <div id="wishList"></div>
-    <div class="row"><button id="wishClose" class="btn">关闭</button><button id="wishGo" class="btn">许愿</button></div>
+    <div class="row"><button id="wishClose" class="btn">关闭</button><button id="wishSkip" class="btn">不许愿，直接摘星星</button><button id="wishGo" class="btn">许愿</button></div>
   </div>
 </div>
 
@@ -2641,7 +2641,7 @@ canvas.addEventListener('webglcontextrestored', () => { applySize(); });
 if (urlParams.get('debug') === '1'){
   window.__onResults = r => onResults(r);                    // 调试：喂入手部关键点（自动化测试手势识别用）
   window.__wishAdd = (h, a, fly) => wishAdd(h, a, fly);       // 调试：直接在树上放一颗许愿星
-  window.__star = { R, starFx, starClick, starGuide, starRespond, starPick, pickStar, get photos(){ return photos; }, star };   // 调试：星星机能
+  window.__star = { R, starFx, markSeen, starClick, starGuide, starRespond, starPick, pickStar, get photos(){ return photos; }, star };   // 调试：星星机能
   window.__boxPos = () => boxHits.map(m => { const v = m.getWorldPosition(new THREE.Vector3()).project(camera); return [Math.round((v.x+1)/2*innerWidth), Math.round((1-v.y)/2*innerHeight)]; });   // 调试：各礼物盒的屏幕坐标（自动化测试用）
   dbgEl = document.createElement('div');
   dbgEl.style.cssText = 'position:fixed;left:8px;top:50%;z-index:99;font:11px/1.4 monospace;color:#0f0;background:rgba(0,0,0,.6);padding:4px 6px;pointer-events:none;white-space:pre';
@@ -3272,6 +3272,7 @@ function bxShow(){
 function bxClose(){
   bxStopMedia(); $('boxPlayer').classList.add('hide'); $('bxStage').textContent = ''; boxSeen.add(BXP.box);
   if (BXP.resumeMusic) Music.start(); BXP.resumeMusic = false;
+  if (BXP.box === STAR_BOX && R.on){ fillEnding(); $('ending').classList.remove('hide'); }   // 星星礼物拆完：接着出现那封信（和回信框）
 }
 $('bxClose').onclick = bxClose;
 function openBox(i){
@@ -3410,7 +3411,10 @@ let pendingInbox = null;
 function markSeen(ph){
   if (R.seen.has(ph.id)) return;
   R.seen.add(ph.id); updateProgress();
-  if (R.seen.size >= photos.length && !R.done){ R.done = true; document.body.classList.add('wishok'); setTimeout(showEnding, 1800); }   // 看完所有照片：出现“许愿星”按钮
+  if (R.seen.size >= photos.length && !R.done){                // 看完所有照片：不再自动弹出信，改由树顶的星星送信（点星星 → 许愿 → 摘星星 → 信）
+    R.done = true; document.body.classList.add('wishok'); grabbed = null; addShake(0.4); showTip('回忆都看完了');
+    setTimeout(() => toast('树顶的星星在发光 ✦ 轻点它', 5000), 2200);   // 只提醒这一次，很轻
+  }
 }
 function updateProgress(){ $('progress').textContent = `回忆 ${R.seen.size} / ${photos.length}`; }
 function showTip(text){
@@ -3485,17 +3489,18 @@ $('rpSend').onclick = async () => {
 /* ---- 【新增】许愿星：收礼人这一侧。愿望存数据库（送礼人在“回信”里看），树上的位置存在收礼人自己的浏览器里（localStorage: wish_<礼物编号> = [{m,h,a}]） ---- */
 const wishKey = () => 'wish_' + R.id;
 function wishLoadList(){ try { const a = JSON.parse(localStorage.getItem(wishKey()) || '[]'); return Array.isArray(a) ? a.filter(w => w && typeof w.m === 'string') : []; } catch(e){ return []; } }
-function wishRestore(){ const l = wishLoadList().slice(0, WISH_N); l.forEach(w => wishAdd(+w.h || .5, +w.a || 0, false)); if (l.length) document.body.classList.add('wishok'); starStateRefresh(); }   // 重新打开礼物：以前许的愿还挂在树上（许过愿的人随时能看到按钮）
+function wishRestore(){ const l = wishLoadList().slice(0, WISH_N); l.forEach(w => wishAdd(+w.h || .5, +w.a || 0, false)); if (l.length) document.body.classList.add('wishok'); starStateRefresh(); if (starFx.picked){ R.done = true; document.body.classList.add('wishok'); } }   // 以前已经摘过星星的人：不用再看一遍所有照片   // 重新打开礼物：以前许的愿还挂在树上（许过愿的人随时能看到按钮）
 function wishRender(){ const l = wishLoadList(); $('wishList').style.whiteSpace = 'pre-wrap'; $('wishList').textContent = l.length ? '你已经许过的愿：\n' + l.map(w => '⭐ ' + w.m).join('\n') : ''; }
 function wishOpen(){                                             // 每份礼物只能许 1 个愿：许过了就只看，不再给输入框
   if (!R.on) return; const done = wishLoadList().length >= 1;
-  $('wishText').style.display = done ? 'none' : ''; $('wishGo').style.display = done ? 'none' : '';
+  $('wishText').style.display = done ? 'none' : ''; $('wishGo').style.display = done ? 'none' : ''; $('wishSkip').style.display = done ? 'none' : '';
   $('wishHint').textContent = done ? '你的愿望已经挂在树上了，那颗星正替你亮着。' : '只能许一个愿，想好了再写。写下来之后，一颗星会飞上这棵树，一直亮着，送你这棵树的人也会看到。';
   wishRender(); $('wishPanel').classList.remove('hide'); if (!done) $('wishText').focus();
 }
 $('wishNow').onclick = wishOpen;
 /* 不会自动弹出：收礼人看完所有照片后，工具栏出现“许愿星”按钮，想许愿时自己点 */
 $('wishClose').onclick = () => $('wishPanel').classList.add('hide');
+$('wishSkip').onclick = () => { $('wishPanel').classList.add('hide'); if (R.on && R.done) starPick(); };   // 不想许愿：直接摘星星拿信
 $('wishText').addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') $('wishGo').click(); });
 $('wishGo').onclick = async () => {
   const m = $('wishText').value.trim().slice(0, WISH_MAX); if (!m) return toast('先写下你的愿望吧');
